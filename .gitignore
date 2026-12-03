@@ -1,0 +1,17 @@
+# Configuración con credenciales (cada servidor tiene la suya; ver *.example.php)
+app/config.php
+app/config_cloudinary.php
+
+# Logs
+php_errorlog
+*.log
+
+# Archivos subidos por usuarios
+uploads/*
+!uploads/.gitkeep
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

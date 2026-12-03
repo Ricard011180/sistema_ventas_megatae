@@ -1,0 +1,7 @@
+RewriteEngine On
+
+# Si el archivo o carpeta solicitado no existe físicamente,
+# redirige todo hacia index.php como parámetro "url"
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php?url=$1 [QSA,L]
