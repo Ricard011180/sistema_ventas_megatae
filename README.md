@@ -59,11 +59,31 @@ git clone https://github.com/Ricard011180/sistema_ventas_megatae.git sistema_ven
 
 ### 2. Crear la base de datos
 
-Crea la base en MySQL e importa la estructura.
+El script [`database/schema.sql`](database/schema.sql) crea todas las tablas, los *triggers* y los datos iniciales (roles y planes Pospago):
 
-> ⚠️ El repositorio **todavía no incluye el script SQL** de la base de datos. Pídelo al responsable del sistema o expórtalo desde una instalación existente (phpMyAdmin → Exportar). La base usa *triggers* para llenar fechas automáticamente, así que hay que exportarlos también.
+```bash
+mysql -u root -p -e "CREATE DATABASE sistema_ventas CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
+mysql -u root -p sistema_ventas < database/schema.sql
+```
 
-Tablas principales: `usuarios`, `roles`, `chip_esim`, `solicitudes_pospago`, `planes_pospago`, `producto`, `ofertas`, `cuentas_pago` y las tablas de log (`gestion_*_log`, `validacion_pago_log`).
+O en phpMyAdmin: crea la base → pestaña **Importar** → elige `database/schema.sql`.
+
+**Primer usuario ADMIN.** La contraseña se guarda cifrada. Genera el hash:
+
+```bash
+php -r "echo password_hash('TU_CONTRASEÑA', PASSWORD_BCRYPT);"
+```
+
+y créalo (el `rol_id` 1 es ADMIN):
+
+```sql
+INSERT INTO usuarios (nombre, apellido, correo, contrasena, rol_id)
+VALUES ('Admin', 'Sistema', 'admin@tu-dominio.com', 'PEGA_AQUI_EL_HASH', 1);
+```
+
+Tablas: `usuarios`, `roles`, `chip_esim`, `solicitudes_pospago`, `planes_pospago`, `producto`, `ofertas`, `cuentas_pago` y las de log (`gestion_*_log`, `validacion_pago_log`). Las cuentas de pago (`cuentas_pago`) se dan de alta a mano.
+
+> Si cambias la estructura de la base, vuelve a exportarla para mantener el script al día (solo estructura y triggers, **nunca datos de clientes**).
 
 ### 3. Configurar
 
@@ -116,6 +136,8 @@ sistema_ventas/
 │   ├── Controllers/       # Un controlador por módulo
 │   ├── Models/            # Un modelo por tabla
 │   └── Views/             # Vistas por módulo + layout (header/footer)
+├── database/
+│   └── schema.sql         # Estructura de la BD + datos iniciales
 ├── assets/                # JS e imágenes
 └── uploads/               # Imágenes subidas (ofertas), no van en git
 ```
