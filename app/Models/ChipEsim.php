@@ -302,7 +302,8 @@ class ChipEsim
                        fecha_carga_stock, asesor, fecha_registro_venta, estatus,
                        comentario_rechazo, validado_pago, fecha_validacion_pago, validado_usuario,
                        pago_metodo, pago_cuenta_id, pago_cuenta_texto, pago_referencia,
-                       (pago_comprobante_public_id IS NOT NULL) AS tiene_comprobante
+                       (pago_comprobante_public_id IS NOT NULL) AS tiene_comprobante,
+                       gestion_vinculacion, gestion_fecha_vinculacion, gestion_usuario_vinculacion
                 FROM chip_esim
                 WHERE estatus = :estatus"
              . ($q !== '' ? " AND (icc LIKE :q1 OR dn LIKE :q2)" : "")
@@ -327,6 +328,43 @@ class ChipEsim
 
     // Cuenta cuántos chips hay en un estatus (para la paginación de la
     // pestaña "Disponibles" en Ventas > eSIM).
+    // ---------------------------------------------------------
+    // Vinculación (Revisión -> Pendientes): solo SIM de MOVISTAR.
+    // Se consulta en la API de distribuidores; el resultado es informativo.
+    // ---------------------------------------------------------
+    const COND_VINCULACION = "estatus = 'PENDIENTE' AND UPPER(compania) LIKE '%MOVISTAR%' AND dn IS NOT NULL AND dn <> ''";
+
+    /** Ids de las SIM Movistar pendientes por consultar (sin resultado o NO VINCULADO). */
+    public function porConsultarVinculacion()
+    {
+        $this->db->query("SELECT id FROM chip_esim
+                          WHERE " . self::COND_VINCULACION . "
+                            AND (gestion_vinculacion IS NULL OR gestion_vinculacion = 'NO VINCULADO')
+                          ORDER BY fecha_registro_venta ASC, id ASC");
+        return array_map(function ($r) { return (int) $r['id']; }, $this->db->resultSet());
+    }
+
+    /** Una SIM Movistar pendiente (o null). */
+    public function elegibleVinculacion($id)
+    {
+        $this->db->query("SELECT id, icc, dn, gestion_vinculacion FROM chip_esim
+                          WHERE id = :id AND " . self::COND_VINCULACION);
+        $this->db->bind(':id', (int) $id);
+        $r = $this->db->single();
+        return $r ?: null;
+    }
+
+    /** Guarda el resultado de la consulta (VINCULADO / NO VINCULADO), quién y cuándo. */
+    public function guardarVinculacion($id, $valor, $usuario)
+    {
+        $this->db->query("UPDATE chip_esim
+                          SET gestion_vinculacion = :v, gestion_usuario_vinculacion = :u, gestion_fecha_vinculacion = NOW()
+                          WHERE id = :id AND " . self::COND_VINCULACION);
+        $this->db->bind(':v', $valor);
+        $this->db->bind(':u', $usuario);
+        $this->db->bind(':id', (int) $id);
+        return $this->db->execute() && $this->db->rowCount() > 0;
+    }
     public function countByEstatus($estatus, $q = '')
     {
         $this->db->query('SELECT COUNT(*) AS total FROM chip_esim WHERE estatus = :estatus'

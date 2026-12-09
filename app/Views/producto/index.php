@@ -22,19 +22,20 @@
 <?php endif; ?>
 
 <!-- Buscador (servidor, se conserva al paginar) -->
-<form method="GET" action="<?= url('producto/index') ?>" class="flex gap-2 mb-4" data-sin-carga>
+<form method="GET" action="<?= url('producto/index') ?>" class="flex gap-2 mb-4" data-sin-carga data-busqueda-vivo="resultadosProducto">
   <input type="hidden" name="url" value="producto/index">
   <div class="relative flex-1 max-w-md">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3" stroke-linecap="round"/></svg>
     <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" placeholder="Buscar por producto o tipo" autocomplete="off"
-      class="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      class="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+    <a href="<?= url('producto/index') ?>" data-vivo-limpiar
+       class="<?= $q === '' ? 'hidden ' : '' ?>absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-lg leading-none px-1"
+       title="Limpiar búsqueda" aria-label="Limpiar búsqueda">&times;</a>
   </div>
-  <button type="submit" class="bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-lg px-4 py-2 transition">Buscar</button>
-  <?php if ($q !== ''): ?>
-    <a data-cargar href="<?= url('producto/index') ?>" class="px-3 py-2 text-sm text-slate-600 hover:text-slate-800">Limpiar</a>
-  <?php endif; ?>
+  <noscript><button type="submit" class="bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-lg px-4 py-2 transition">Buscar</button></noscript>
 </form>
 
+<div id="resultadosProducto">
 <!-- Tabla de productos -->
 <div class="bg-white rounded-2xl shadow overflow-x-auto">
   <table class="min-w-full text-sm">
@@ -104,6 +105,7 @@
 </div>
 
 <?php require __DIR__ . '/../layout/_paginacion.php'; ?>
+</div>
 
 <!-- ===================== Modal: Nuevo producto ===================== -->
 <div id="modalProducto"
@@ -192,7 +194,7 @@
     <button type="button" onclick="cerrarEditarProducto()" aria-label="Cerrar"
       class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
     <h3 class="text-xl font-bold text-slate-800 mb-4">Editar producto</h3>
-    <form method="POST" action="<?= url('producto/editar') ?>" class="space-y-4">
+    <form method="POST" action="<?= url('producto/editar') ?>" class="space-y-4" id="formEditarProducto" data-vivo-sync>
       <input type="hidden" name="producto_id" id="epId">
       <input type="hidden" name="q" value="<?= htmlspecialchars($q) ?>">
       <input type="hidden" name="pagina" value="<?= (int) $pg['pagina'] ?>">

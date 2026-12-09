@@ -61,8 +61,8 @@ class ReportePospago
         return $this->ejecutar("SELECT id, fecha_creacion, estado, asesor_nombre, nombre_completo, curp, correo,
                     telefono_contacto, tipo_tramite, tipo_sim, icc, plan_nombre, plan_precio, plan_comision,
                     numero_a_portar, numero_asignado, numero_orden, motivo_rechazo, fecha_rechazo,
-                    realizada_por, fecha_realizada, fecha_pago_movistar, vinculacion,
-                    compania_telefonica_sns, gestion_llamada
+                    usuario_realizada, fecha_realizada, estatus_actual, estatus_pago, gestion_vinculacion,
+                    compania_telefonica_sns, gestion_llamada, fecha_gestion_llamada_pago
                 FROM solicitudes_pospago WHERE $w
                 ORDER BY fecha_creacion DESC, id DESC", $p);
     }

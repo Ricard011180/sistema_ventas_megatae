@@ -8,6 +8,7 @@
  */
 require_once __DIR__ . '/../Core/CloudinaryUploader.php';
 require_once __DIR__ . '/../Core/SimpleSpreadsheetReader.php';
+require_once __DIR__ . '/../Core/FiltroEstatus.php';
 
 class PospagoController extends Controller
 {
@@ -187,11 +188,143 @@ class PospagoController extends Controller
     }
 
     // =========================================================
+    // VENDEDOR: seguimiento del primer pago (recordatorio por WhatsApp)
+    //   Pasados SolicitudPospago::DIAS_SEGUIMIENTO días de la fecha de creación
+    //   de una solicitud REALIZADA, el vendedor confirma el aviso ("Enterado")
+    //   y sube la captura de la conversación como evidencia.
+    // =========================================================
+
+    // GET pospago/seguimiento  (?tab=pendientes|completados &buscar= ; ADMIN: &asesor= &confirmacion=)
+    //   VENDEDOR: solo los suyos, envía WhatsApp y adjunta la captura.
+    //   ADMIN   : los de todos los vendedores, solo consulta.
+    public function seguimiento()
+    {
+        $this->requireRole(['VENDEDOR', 'ADMIN']);
+
+        $esAdmin = $_SESSION['rol'] === 'ADMIN';
+        $asesor  = $esAdmin ? (int) ($_GET['asesor'] ?? 0) : (int) $_SESSION['usuario_id'];
+        $tab     = ($_GET['tab'] ?? '') === 'completados' ? 'completados' : 'pendientes';
+        $buscar  = trim($_GET['buscar'] ?? '');
+        $conf    = $esAdmin && $tab === 'pendientes' && in_array($_GET['confirmacion'] ?? '', ['sin_confirmar', 'confirmado'], true)
+                 ? $_GET['confirmacion'] : '';
+
+        $porPag  = 10;
+        $total   = $this->solicitudModel->contarSeguimiento($asesor, $tab, $buscar, $conf);
+        $paginas = max(1, (int) ceil($total / $porPag));
+        $pagina  = min(max(1, (int) ($_GET['pagina'] ?? 1)), $paginas);
+
+        $qs = '&tab=' . $tab
+            . ($buscar !== '' ? '&buscar=' . urlencode($buscar) : '')
+            . ($esAdmin && $asesor > 0 ? '&asesor=' . $asesor : '')
+            . ($conf !== '' ? '&confirmacion=' . $conf : '');
+
+        $this->view('pospago/seguimiento', [
+            'vistaActual' => 'pospago-seguimiento',
+            'esAdmin'     => $esAdmin,
+            'tab'         => $tab,
+            'buscar'      => $buscar,
+            'asesorSel'   => $esAdmin ? $asesor : 0,
+            'confirmacion'=> $conf,
+            'vendedores'  => $esAdmin ? $this->solicitudModel->getVendedores() : [],
+            'filas'       => $this->solicitudModel->getSeguimiento($asesor, $tab, $buscar, $porPag, ($pagina - 1) * $porPag, $conf),
+            'conteos'     => [
+                'pendientes'  => $this->solicitudModel->contarSeguimiento($asesor, 'pendientes'),
+                'completados' => $this->solicitudModel->contarSeguimiento($asesor, 'completados'),
+            ],
+            'pg'          => [
+                'pagina'  => $pagina,
+                'paginas' => $paginas,
+                'total'   => $total,
+                'por'     => $porPag,
+                'base'    => url('pospago/seguimiento') . $qs,
+            ],
+            'diasSeguimiento' => SolicitudPospago::DIAS_SEGUIMIENTO,
+            'flash'       => $this->tomarFlash(),
+        ]);
+    }
+
+    // POST pospago/seguimientoEnterado  (ids[]): botón "Enterado" del aviso obligatorio
+    public function seguimientoEnterado()
+    {
+        $this->requireRole(['VENDEDOR']);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->redirect('pospago/seguimiento');
+        }
+
+        $ids = isset($_POST['ids']) && is_array($_POST['ids']) ? $_POST['ids'] : [];
+        $n = $this->solicitudModel->marcarSeguimientoEnterado((int) $_SESSION['usuario_id'], $ids);
+
+        if ($n > 0) {
+            $this->flash('ok', 'Aviso confirmado. Envía el recordatorio por WhatsApp a cada cliente y adjunta la captura de la conversación.');
+        }
+        $this->redirect('pospago/seguimiento');
+    }
+
+    // POST pospago/subirSeguimiento/{id}: captura de la conversación de WhatsApp
+    public function subirSeguimiento($id = 0)
+    {
+        $this->requireRole(['VENDEDOR']);
+        $id = (int) $id;
+        $volver = 'pospago/seguimiento' . (!empty($_POST['volver_q']) ? '&buscar=' . urlencode((string) $_POST['volver_q']) : '');
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->redirect('pospago/seguimiento');
+        }
+
+        $s = $this->solicitudModel->getById($id);
+        if (!$s || (int) $s['asesor_id'] !== (int) $_SESSION['usuario_id']) {
+            $this->redirect('pospago/seguimiento');
+        }
+        if (!empty($s['seguimiento_public_id'])) {
+            $this->flash('error', 'La evidencia de seguimiento de ' . sprintf('POS-%06d', $id) . ' ya fue cargada.');
+            $this->redirect($volver);
+        }
+
+        $errores = [];
+        $tmp = $this->validarImagen('captura', 'archivo de la captura', $errores, true);
+        if ($errores) {
+            $this->flash('error', sprintf('POS-%06d', $id) . ': ' . implode(' ', $errores));
+            $this->redirect($volver);
+        }
+
+        try {
+            $cloud = new CloudinaryUploader();
+            $img   = $cloud->subirImagenPrivada($tmp, 'seguimiento_pospago');
+        } catch (RuntimeException $e) {
+            $this->flash('error', 'No se pudo subir la captura: ' . $e->getMessage());
+            $this->redirect($volver);
+        }
+
+        if (!$this->solicitudModel->guardarSeguimiento($id, $img, (int) $_SESSION['usuario_id'])) {
+            $cloud->eliminar($img['public_id']);
+            $this->flash('error', 'No se pudo guardar la captura de ' . sprintf('POS-%06d', $id) . '. Intenta de nuevo.');
+            $this->redirect($volver);
+        }
+
+        $this->flash('ok', 'Evidencia de seguimiento de ' . sprintf('POS-%06d', $id) . ' guardada correctamente.');
+        $this->redirect($volver);
+    }
+
+    // GET pospago/evidenciaSeguimiento/{id}: imagen privada (staff o el vendedor dueño)
+    public function evidenciaSeguimiento($id = 0)
+    {
+        $this->requireRole(['ADMIN', 'CAPTURA', 'VENDEDOR', 'ENCARGADO']);
+
+        $s = $this->solicitudModel->getById((int) $id);
+        $permitido = $s && ($_SESSION['rol'] !== 'VENDEDOR' || (int) $s['asesor_id'] === (int) $_SESSION['usuario_id']);
+        if (!$permitido || empty($s['seguimiento_public_id'])) {
+            http_response_code(404);
+            exit('Sin evidencia');
+        }
+        $this->entregarImagen($s['seguimiento_public_id'], $s['seguimiento_version'], $s['seguimiento_formato']);
+    }
+
+    // =========================================================
     // CAPTURA: listado
     // =========================================================
     public function solicitudes()
     {
-        $this->requireRole(['ADMIN', 'CAPTURA']);
+        $this->requireRole(['ADMIN', 'CAPTURA', 'ENCARGADO']);
 
         $filtros = [
             'buscar' => trim($_GET['buscar'] ?? ''),
@@ -216,12 +349,13 @@ class PospagoController extends Controller
     {
         $this->requireRole(['ADMIN', 'CAPTURA', 'VENDEDOR', 'ENCARGADO']);
         $id = (int) $id;
-        $esCaptura = in_array($_SESSION['rol'], ['ADMIN', 'CAPTURA'], true);
-        // ENCARGADO_01: puede ver el detalle del trámite, solo lectura
-        $soloLectura = $_SESSION['rol'] === 'ENCARGADO';
-        if ($soloLectura) {
-            $this->exigirEncargadoUno();
-        }
+        // ENCARGADO_01 (llega desde Movistar): solo lectura.
+        // Los demás ENCARGADO gestionan el trámite igual que CAPTURA (formularios de edición).
+        $esEncargadoUno = $_SESSION['rol'] === 'ENCARGADO'
+            && strcasecmp((string) ($_SESSION['correo'] ?? ''), 'ENCARGADO_01') === 0;
+        $soloLectura = $esEncargadoUno;
+        $esCaptura = in_array($_SESSION['rol'], ['ADMIN', 'CAPTURA'], true)
+            || ($_SESSION['rol'] === 'ENCARGADO' && !$esEncargadoUno);
 
         $s = $this->solicitudPermitida($id);
 
@@ -261,10 +395,11 @@ class PospagoController extends Controller
         }
 
         $this->view('pospago/detalle', [
-            'vistaActual' => $soloLectura ? 'pospago-movistar' : ($esCaptura ? 'pospago-solicitudes' : 'pospago-mis'),
+            'vistaActual' => $esEncargadoUno ? 'pospago-movistar' : (($esCaptura || $soloLectura) ? 'pospago-solicitudes' : 'pospago-mis'),
             's'           => $s,
             'esCaptura'   => $esCaptura,
             'soloLectura' => $soloLectura,
+            'esEncargadoUno' => $esEncargadoUno,
             'errores'     => $errores,
             'exito'       => $exito,
             'form'        => $form,
@@ -275,9 +410,6 @@ class PospagoController extends Controller
     public function ine($id = 0, $lado = 'frente')
     {
         $this->requireRole(['ADMIN', 'CAPTURA', 'ENCARGADO']);
-        if ($_SESSION['rol'] === 'ENCARGADO') {
-            $this->exigirEncargadoUno();
-        }
 
         $s = $this->solicitudModel->getById((int) $id);
         if (!$s || !in_array($lado, ['frente', 'reverso'], true)) {
@@ -295,9 +427,6 @@ class PospagoController extends Controller
     public function comprobante($id = 0)
     {
         $this->requireRole(['ADMIN', 'CAPTURA', 'VENDEDOR', 'ENCARGADO']);
-        if ($_SESSION['rol'] === 'ENCARGADO') {
-            $this->exigirEncargadoUno();
-        }
 
         $s = $this->solicitudModel->getById((int) $id);
         $permitido = $s && ($_SESSION['rol'] !== 'VENDEDOR' || (int) $s['asesor_id'] === (int) $_SESSION['usuario_id']);
@@ -455,7 +584,7 @@ class PospagoController extends Controller
         $propia = $s && (int) $s['asesor_id'] === (int) $_SESSION['usuario_id'];
 
         if (!$s || ($rol === 'VENDEDOR' && !$propia)) {
-            $this->redirect($rol === 'VENDEDOR' ? 'pospago/misSolicitudes' : ($rol === 'ENCARGADO' ? 'pospago/movistar' : 'pospago/solicitudes'));
+            $this->redirect($rol === 'VENDEDOR' ? 'pospago/misSolicitudes' : (($rol === 'ENCARGADO' && strcasecmp((string) ($_SESSION['correo'] ?? ''), 'ENCARGADO_01') === 0) ? 'pospago/movistar' : 'pospago/solicitudes'));
         }
         return $s;
     }
@@ -583,15 +712,49 @@ class PospagoController extends Controller
         if (strlen($ineCp) !== 5)       $e[] = 'El CP del domicilio de la INE debe tener 5 dígitos.';
         if (!preg_match('/^\d{12,13}$/', $ineOcr)) $e[] = 'El OCR de la INE debe tener 12 o 13 dígitos.';
 
+        // ----- Compañía del trámite: MOVISTAR o BAIT -----
+        $compania = $t('compania_original');
+        if (!in_array($compania, ['MOVISTAR', 'BAIT'], true)) {
+            $e[] = 'Selecciona la compañía del trámite (Movistar o BAIT).';
+            $compania = '';
+        }
+        $esBait = $compania === 'BAIT';
+
         // ----- Modalidad de SIM -----
         $tipoSim = $t('tipo_sim');
         $modelo  = null;
         $iccEntrega = null;
+        $imei = null;
+        $numAsignadoBait = null;
         $ent = ['calle' => null, 'numero' => null, 'mz' => null, 'lt' => null,
                 'colonia' => null, 'municipio' => null, 'estado' => null, 'cp' => null,
                 'calle1' => null, 'calle2' => null, 'referencias' => null];
 
-        if ($tipoSim === 'ESIM') {
+        if ($esBait) {
+            // BAIT: IMEI del equipo y SIM eSIM (ICC + número asignado) o entrega inmediata (ICC de 20)
+            $imei = $soloDig($t('imei'));
+            if (!preg_match('/^\d{13,17}$/', $imei)) $e[] = 'El IMEI del equipo debe tener de 13 a 17 dígitos.';
+
+            if ($tipoSim === 'ESIM') {
+                $iccEntrega = preg_replace('/\s+/', '', $t('icc_esim'));
+                if (!preg_match('/^[0-9A-Z]{18,22}$/', $iccEntrega)) {
+                    $e[] = 'Captura el ICC de la eSIM (18 a 22 caracteres, letras y números).';
+                } elseif ($this->solicitudModel->iccExiste($iccEntrega)) {
+                    $e[] = 'Ese ICC ya está asignado a otra solicitud.';
+                }
+                $numAsignadoBait = $soloDig($t('numero_asignado'));
+                if (strlen($numAsignadoBait) !== 10) $e[] = 'El número asignado de la eSIM debe tener 10 dígitos.';
+            } elseif ($tipoSim === 'ENTREGA_INMEDIATA') {
+                $iccEntrega = preg_replace('/\s+/', '', $t('icc'));
+                if (!preg_match('/^[0-9A-Z]{20}$/', $iccEntrega)) {
+                    $e[] = 'El ICC de la entrega inmediata debe tener exactamente 20 caracteres (letras y números).';
+                } elseif ($this->solicitudModel->iccExiste($iccEntrega)) {
+                    $e[] = 'Ese ICC ya está asignado a otra solicitud.';
+                }
+            } else {
+                $e[] = 'Selecciona el tipo de SIM (eSIM o entrega inmediata).';
+            }
+        } elseif ($tipoSim === 'ESIM') {
             $modelo = $t('modelo_equipo');
             if ($modelo === '') $e[] = 'Indica el modelo del equipo para la eSIM.';
         } elseif ($tipoSim === 'FISICA') {
@@ -632,7 +795,8 @@ class PospagoController extends Controller
         }
 
         $plan = $this->planModel->getById((int) ($p['plan_id'] ?? 0));
-        if (!$plan || ($tramite !== '' && $plan['tipo_tramite'] !== $tramite)) {
+        if (!$plan || ($tramite !== '' && $plan['tipo_tramite'] !== $tramite)
+            || ($compania !== '' && $plan['compania'] !== $compania)) {
             $e[] = 'Selecciona un plan válido para el trámite elegido.';
         }
 
@@ -696,7 +860,8 @@ class PospagoController extends Controller
             'ine_mz' => $t('ine_mz'), 'ine_lt' => $t('ine_lt'),
             'ine_colonia' => $t('ine_colonia'), 'ine_municipio' => $t('ine_municipio'),
             'ine_estado' => $t('ine_estado'), 'ine_cp' => $ineCp, 'ine_ocr' => $ineOcr,
-            'tipo_sim' => $tipoSim, 'modelo_equipo' => $modelo, 'icc' => $iccEntrega,
+            'compania_original' => $compania,
+            'tipo_sim' => $tipoSim, 'modelo_equipo' => $modelo, 'imei' => $imei, 'icc' => $iccEntrega,
             'entrega_calle' => $ent['calle'], 'entrega_numero' => $ent['numero'],
             'entrega_mz' => $ent['mz'], 'entrega_lt' => $ent['lt'],
             'entrega_colonia' => $ent['colonia'], 'entrega_municipio' => $ent['municipio'],
@@ -707,8 +872,9 @@ class PospagoController extends Controller
             'plan_nombre' => $plan['nombre'], 'plan_precio' => $plan['precio_mensual'],
             'plan_comision' => $plan['comision'],
             'numero_a_portar' => $portar, 'nip' => $nip,
-            // En portabilidad, numero_asignado conserva el número capturado por el vendedor
-            'numero_asignado' => ($tramite === 'PORTABILIDAD') ? $portar : null,
+            // BAIT eSIM: el número asignado lo captura el vendedor.
+            // Si no, en portabilidad numero_asignado conserva el número a portar.
+            'numero_asignado' => $numAsignadoBait ?: (($tramite === 'PORTABILIDAD') ? $portar : null),
             'ine_frente_public_id' => $subidos['frente']['public_id'],
             'ine_frente_version' => $subidos['frente']['version'],
             'ine_frente_formato' => $subidos['frente']['formato'],
@@ -794,22 +960,17 @@ class PospagoController extends Controller
             }
         }
 
-        // Seguimiento (siempre opcional)
-        $coment = trim((string) ($p['comentarios_movistar'] ?? ''));
-        if (mb_strlen($coment) > 2000) {
-            $e[] = 'Los comentarios de Movistar superan los 2000 caracteres.';
-        }
-        $fpago = trim((string) ($p['fecha_pago_movistar'] ?? ''));
-        if ($fpago !== '' && !$this->fechaValida($fpago)) {
-            $e[] = 'La fecha de pago de Movistar no es válida.';
-            $fpago = '';
-        }
+        // Gestión de estatus (siempre opcional): estatus actual y estatus pago.
+        // BAIT solo maneja estatus actual: su estatus pago se conserva como esté.
+        $eActual = $this->normalizarEstatusMovistar($p['estatus_actual'] ?? '');
+        $ePago   = (($s['compania_original'] ?? 'MOVISTAR') === 'BAIT')
+            ? (string) ($s['estatus_pago'] ?? '')
+            : $this->normalizarEstatusMovistar($p['estatus_pago'] ?? '');
 
-        // La gestión de Movistar (fecha de pago / comentarios) solo se captura cuando la
-        // solicitud ya está Realizada; antes se conserva lo que hubiera guardado.
+        // Solo se captura cuando la solicitud ya está Realizada; antes se conserva lo guardado.
         if ($s['estado'] !== 'REALIZADA') {
-            $fpago  = (string) ($s['fecha_pago_movistar'] ?? '');
-            $coment = (string) ($s['comentarios_movistar'] ?? '');
+            $eActual = (string) ($s['estatus_actual'] ?? '');
+            $ePago   = (string) ($s['estatus_pago'] ?? '');
         }
 
         // Para marcar como realizada se exige lo operativo (el ICC sigue siendo opcional)
@@ -831,8 +992,8 @@ class PospagoController extends Controller
 
         $this->solicitudModel->guardarOperativo($s['id'], [
             'icc' => $icc, 'numero_orden' => $orden, 'numero_asignado' => $asignado,
-            'comentarios_movistar' => $coment,
-            'fecha_pago_movistar' => $fpago,
+            'estatus_actual' => $eActual,
+            'estatus_pago' => $ePago,
         ]);
 
         if ($accion === 'realizar') {
@@ -848,6 +1009,9 @@ class PospagoController extends Controller
             $extra = ((string) $s['icc'] !== (string) $icc)
                 ? $this->actualizarIccControlSim($s['id'], $s['icc'], $icc)
                 : $this->enviarControlSim($s['id'], true);
+            // Registra en control_sim (usuario_captura) quién dio Guardar
+            require_once __DIR__ . '/../Core/ControlSimExporter.php';
+            (new ControlSimExporter($this->solicitudModel))->registrarUsuarioCaptura($s['id'], $this->nombreUsuarioCaptura());
         }
         return ['ok' => true, 'mensaje' => 'Cambios guardados.' . $extra];
     }
@@ -966,11 +1130,31 @@ class PospagoController extends Controller
         return ['ok' => true, 'mensaje' => 'Datos corregidos. La solicitud volvió a Revisión para su seguimiento.'];
     }
 
+    /** Solo el nombre (sin apellido) del usuario logueado, para usuario_captura en control_sim. */
+    private function nombreUsuarioCaptura()
+    {
+        try {
+            $db = new Database();
+            $db->query('SELECT nombre FROM usuarios WHERE usuario_id = :id');
+            $db->bind(':id', (int) ($_SESSION['usuario_id'] ?? 0));
+            $u = $db->single();
+            if ($u && trim((string) $u['nombre']) !== '') {
+                return trim((string) $u['nombre']);
+            }
+        } catch (Throwable $e) {
+            error_log('nombreUsuarioCaptura: ' . $e->getMessage());
+        }
+        // Respaldo: primera palabra del nombre completo de la sesión
+        $partes = preg_split('/\s+/', trim((string) ($_SESSION['nombre'] ?? '')));
+        return (string) ($partes[0] ?? '');
+    }
+
     /** Envía el trámite a control_sim y devuelve un texto corto para el mensaje. */
     private function enviarControlSim($id, $silencioso = false)
     {
         require_once __DIR__ . '/../Core/ControlSimExporter.php';
-        $r = (new ControlSimExporter($this->solicitudModel))->enviar((int) $id);
+        // Quien da Guardar / Realizada queda como usuario_captura en control_sim
+        $r = (new ControlSimExporter($this->solicitudModel))->enviar((int) $id, $this->nombreUsuarioCaptura());
         switch ($r['estado']) {
             case ControlSimExporter::ENVIADO:
                 return ' Enviada a control_sim.';
@@ -1021,6 +1205,12 @@ class PospagoController extends Controller
         if ($f['size'] > 5 * 1024 * 1024) {
             return ['error' => 'El archivo pesa más de 5 MB.', 'preview' => null];
         }
+        // Compañía del archivo: MOVISTAR se relaciona por DN (numero_asignado); BAIT por ICC (y solo trae estatus actual)
+        $compania = strtoupper(trim((string) ($_POST['compania'] ?? '')));
+        if (!in_array($compania, ['MOVISTAR', 'BAIT'], true)) {
+            return ['error' => 'Elige de qué compañía es el archivo (Movistar o BAIT).', 'preview' => null];
+        }
+        $esBait = $compania === 'BAIT';
 
         try {
             $filas = SimpleSpreadsheetReader::leer($f['tmp_name'], $f['name']);
@@ -1036,25 +1226,31 @@ class PospagoController extends Controller
             $v = mb_strtolower(trim((string) $v), 'UTF-8');
             return strtr($v, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
         };
-        $cLinea = $cFecha = $cComent = null;
+        // $cLinea = columna de la llave: la línea (MOVISTAR) o el ICC (BAIT)
+        $cLinea = $cActual = $cPago = null;
+        $reLlave = $esBait ? '/(icc|iccid|sim)/' : '/(linea|numero|telefono|celular|msisdn|^dn$)/';
         $inicio = 0;
-        $primera = $filas[0];
-        $hayEnc = false;
-        foreach ($primera as $i => $v) {
+        foreach ($filas[0] as $i => $v) {
             $n = $norm($v);
-            if ($cLinea === null && preg_match('/(linea|numero|telefono|celular|msisdn|^dn$)/', $n)) $cLinea = $i;
-            elseif ($cFecha === null && strpos($n, 'fecha') !== false) $cFecha = $i;
-            elseif ($cComent === null && preg_match('/(comentario|observ|resultado|nota)/', $n)) $cComent = $i;
+            // Primero los estatus (su encabezado puede incluir "línea")
+            if ($cPago === null && strpos($n, 'pago') !== false && preg_match('/(estatus|status|estado)/', $n)) $cPago = $i;
+            elseif ($cActual === null && preg_match('/(estatus|status|estado)/', $n)) $cActual = $i;
+            elseif ($cLinea === null && preg_match($reLlave, $n)) $cLinea = $i;
         }
-        if ($cLinea !== null || $cFecha !== null) {
-            $hayEnc = true;
+        if ($cLinea !== null || $cActual !== null || $cPago !== null) {
             $inicio = 1;
-            if ($cLinea === null || $cFecha === null) {
-                return ['error' => 'No encontré las columnas "Línea" (número) y "Fecha de pago" en el encabezado.', 'preview' => null];
+            if ($esBait && ($cLinea === null || $cActual === null)) {
+                return ['error' => 'No encontré las columnas "ICC" y "Estatus actual" en el encabezado del archivo de BAIT.', 'preview' => null];
+            }
+            if (!$esBait && ($cLinea === null || $cActual === null || $cPago === null)) {
+                return ['error' => 'No encontré las columnas "DN", "Estatus actual" y "Estatus pago" en el encabezado.', 'preview' => null];
             }
         } else {
-            // Sin encabezado: A = línea, B = fecha de pago, C = comentarios
-            $cLinea = 0; $cFecha = 1; $cComent = 2;
+            // Sin encabezado. MOVISTAR: A = DN, B = estatus actual, C = estatus pago. BAIT: A = ICC, B = estatus actual.
+            $cLinea = 0; $cActual = 1; $cPago = $esBait ? null : 2;
+        }
+        if ($esBait) {
+            $cPago = null;   // BAIT no usa estatus pago aunque el archivo lo traiga
         }
 
         // ----- Analizar cada fila -----
@@ -1063,46 +1259,64 @@ class PospagoController extends Controller
         for ($i = $inicio; $i < count($filas); $i++) {
             $fila = $filas[$i];
             $numFila = $i + 1;
-            $linea = $this->normalizarLinea($fila[$cLinea] ?? '');
-            $fechaRaw = trim((string) ($fila[$cFecha] ?? ''));
-            $fecha = $this->parsearFecha($fechaRaw);
-            $coment = $cComent !== null ? trim((string) ($fila[$cComent] ?? '')) : '';
+            $crudo  = trim((string) ($fila[$cLinea] ?? ''));
+            $linea  = $esBait ? $this->normalizarIcc($crudo) : $this->normalizarLinea($crudo);
+            $actual = $this->normalizarEstatusMovistar($fila[$cActual] ?? '');
+            $pago   = $esBait ? '' : $this->normalizarEstatusMovistar($fila[$cPago] ?? '');
+            $pasa   = FiltroEstatus::pasa($compania, $actual, $pago);
+            $regla  = FiltroEstatus::regla($compania);
 
             $r = [
-                'fila' => $numFila, 'linea' => $linea !== null ? $linea : trim((string) ($fila[$cLinea] ?? '')),
-                'fecha' => $fecha, 'fecha_txt' => $fechaRaw, 'comentario' => $coment,
+                'fila' => $numFila, 'linea' => $linea !== null ? $linea : $crudo,
+                'estatus_actual' => $actual, 'estatus_pago' => $pago, 'pasa' => $pasa,
                 'estado' => 'OK', 'mensaje' => '', 'solicitud_id' => null, 'cliente' => '', 'importar' => false,
             ];
 
             if ($linea === null) {
-                $r['estado'] = 'ERROR'; $r['mensaje'] = 'Número de línea inválido (deben ser 10 dígitos).';
-            } elseif ($fecha === null) {
-                $r['estado'] = 'ERROR'; $r['mensaje'] = 'Fecha de pago inválida o vacía.';
+                $r['estado'] = 'ERROR';
+                $r['mensaje'] = $esBait ? 'ICC inválido (18 a 22 caracteres, letras y números).' : 'DN inválido (deben ser 10 dígitos).';
+            } elseif ($actual === '' && $pago === '') {
+                $r['estado'] = 'AVISO';
+                $r['mensaje'] = ($esBait ? 'Sin estatus actual' : 'Sin estatus actual ni estatus pago') . '; se ignora (sigue pendiente).';
             } else {
-                $coinc = $this->movistarModel->porLinea($linea);
+                $coinc = $esBait ? $this->movistarModel->porIcc($linea) : $this->movistarModel->porLinea($linea);
                 if (count($coinc) === 0) {
                     $r['estado'] = 'ERROR'; $r['mensaje'] = 'No coincide con ninguna solicitud.';
                 } elseif (count($coinc) > 1) {
                     $ids = array_map(function ($c) { return sprintf('POS-%06d', $c['id']); }, $coinc);
-                    $r['estado'] = 'ERROR'; $r['mensaje'] = 'La línea está en varias solicitudes (' . implode(', ', $ids) . '); corrígelo manualmente.';
+                    $r['estado'] = 'ERROR';
+                    $r['mensaje'] = ($esBait ? 'El ICC' : 'El DN') . ' está en varias solicitudes (' . implode(', ', $ids) . '); corrígelo manualmente.';
                 } else {
                     $sol = $coinc[0];
                     $r['solicitud_id'] = (int) $sol['id'];
                     $r['cliente'] = $sol['nombre_completo'];
                     $r['importar'] = true;
-                    if ($sol['estado'] !== 'REALIZADA') {
+                    $compSol = $sol['compania_original'] ?? 'MOVISTAR';
+                    $antes = FiltroEstatus::pasa($compSol, $sol['estatus_actual'] ?? '', $sol['estatus_pago'] ?? '');
+                    $sinCambio = (string) $sol['estatus_actual'] === $actual && ($esBait || (string) $sol['estatus_pago'] === $pago);
+                    if ($compSol !== $compania) {
+                        $r['estado'] = 'ERROR'; $r['importar'] = false;
+                        $r['mensaje'] = 'El trámite es de ' . $compSol . '; súbelo en un archivo de ' . $compSol . '.';
+                    } elseif ($sol['estado'] !== 'REALIZADA') {
                         $r['estado'] = 'ERROR'; $r['importar'] = false;
                         $r['mensaje'] = 'La solicitud aún no está Realizada; solo se gestiona lo Realizado.';
-                    } elseif (!empty($sol['fecha_pago_movistar']) && $sol['fecha_pago_movistar'] !== $fecha) {
+                    } elseif ($sinCambio) {
+                        $r['estado'] = 'AVISO'; $r['importar'] = false;
+                        $r['mensaje'] = 'Ya tenía estos estatus; sin cambios.';
+                    } elseif ($antes && !$pasa) {
                         $r['estado'] = 'AVISO';
-                        $r['mensaje'] = 'Reemplazará la fecha de pago anterior (' . $sol['fecha_pago_movistar'] . ').';
+                        $r['mensaje'] = 'Ya pasaba el filtro; con este cambio regresa a pendientes de la Gestión de estatus y sale de las siguientes gestiones.';
+                    } elseif (!$pasa) {
+                        $r['mensaje'] = 'No pasa a vinculación (se requiere ' . $regla . ').';
+                    } else {
+                        $r['mensaje'] = 'Pasa a Gestión de vinculación.';
                     }
                 }
 
                 // Duplicados dentro del archivo
                 if (isset($vistas[$linea])) {
                     $primeraR = &$analisis[$vistas[$linea]];
-                    if ($primeraR['fecha'] === $fecha && $primeraR['comentario'] === $coment) {
+                    if ($primeraR['estatus_actual'] === $actual && $primeraR['estatus_pago'] === $pago) {
                         $r['estado'] = 'AVISO'; $r['importar'] = false;
                         $r['mensaje'] = 'Duplicada en el archivo (idéntica a la fila ' . $primeraR['fila'] . '); se ignora.';
                     } else {
@@ -1127,20 +1341,22 @@ class PospagoController extends Controller
 
         // Guardamos en sesión solo lo que se va a aplicar
         $aplicar = [];
-        $cuenta = ['total' => count($analisis), 'importar' => 0, 'avisos' => 0, 'errores' => 0];
+        $cuenta = ['total' => count($analisis), 'importar' => 0, 'pasan' => 0, 'avisos' => 0, 'errores' => 0];
         foreach ($analisis as $r) {
             if ($r['estado'] === 'ERROR') $cuenta['errores']++;
             if ($r['estado'] === 'AVISO') $cuenta['avisos']++;
             if ($r['importar']) {
                 $cuenta['importar']++;
-                $aplicar[] = ['id' => $r['solicitud_id'], 'fecha' => $r['fecha'], 'comentario' => $r['comentario']];
+                if ($r['pasa']) $cuenta['pasan']++;
+                // BAIT: pago = null para no tocar estatus_pago
+                $aplicar[] = ['id' => $r['solicitud_id'], 'actual' => $r['estatus_actual'], 'pago' => $esBait ? null : $r['estatus_pago']];
             }
         }
         $token = bin2hex(random_bytes(16));
-        $_SESSION['pospago_movistar'] = ['token' => $token, 'filas' => $aplicar, 'archivo' => $f['name']];
+        $_SESSION['pospago_movistar'] = ['token' => $token, 'filas' => $aplicar, 'archivo' => $f['name'], 'compania' => $compania];
 
         return ['error' => null, 'preview' => [
-            'filas' => $analisis, 'cuenta' => $cuenta, 'token' => $token, 'archivo' => $f['name'],
+            'filas' => $analisis, 'cuenta' => $cuenta, 'token' => $token, 'archivo' => $f['name'], 'compania' => $compania,
         ]];
     }
 
@@ -1153,13 +1369,32 @@ class PospagoController extends Controller
         }
         unset($_SESSION['pospago_movistar']);   // evita aplicarla dos veces
 
+        $compania = $carga['compania'] ?? 'MOVISTAR';
         $ok = 0;
+        $pasan = 0;
         foreach ($carga['filas'] as $f) {
-            if ($this->solicitudModel->actualizarMovistar($f['id'], $f['fecha'], $f['comentario'])) {
+            if ($this->solicitudModel->actualizarMovistar($f['id'], $f['actual'], $f['pago'])) {
                 $ok++;
+                if (FiltroEstatus::pasa($compania, $f['actual'], $f['pago'])) $pasan++;
             }
         }
-        return ['error' => null, 'mensaje' => "Carga aplicada: $ok solicitud(es) actualizada(s) con su fecha de pago de Movistar."];
+        return ['error' => null, 'mensaje' => "Carga de $compania aplicada: $ok solicitud(es) actualizada(s); $pasan con "
+            . FiltroEstatus::regla($compania) . ' pasaron a Gestión de vinculación.'];
+    }
+
+    /** ICC en mayúsculas, sin espacios; null si no tiene 18 a 22 letras / números. */
+    private function normalizarIcc($v)
+    {
+        $v = strtoupper(preg_replace('/\s+/', '', (string) $v));
+        return preg_match('/^[0-9A-Z]{18,22}$/', $v) ? $v : null;
+    }
+
+    /** Estatus de Movistar en mayúsculas, sin acentos ni espacios dobles ('' si viene vacío). */
+    private function normalizarEstatusMovistar($v)
+    {
+        $v = mb_strtoupper(trim(preg_replace('/\s+/', ' ', (string) $v)), 'UTF-8');
+        $v = strtr($v, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U']);
+        return mb_substr($v, 0, 30, 'UTF-8');
     }
 
     /** Devuelve 10 dígitos o null. Acepta +52 / 52 al inicio. */
@@ -1170,32 +1405,5 @@ class PospagoController extends Controller
             $d = substr($d, 2);
         }
         return strlen($d) === 10 ? $d : null;
-    }
-
-    /** Acepta serial de Excel, dd/mm/aaaa, dd-mm-aaaa y aaaa-mm-dd. Devuelve Y-m-d o null. */
-    private function parsearFecha($v)
-    {
-        $v = trim((string) $v);
-        if ($v === '') {
-            return null;
-        }
-        if (preg_match('/^\d+(\.\d+)?$/', $v)) {
-            $n = (float) $v;
-            if ($n < 20000 || $n > 80000) {
-                return null;
-            }
-            $d = new DateTime('1899-12-30');
-            $d->modify('+' . (int) floor($n) . ' days');
-            return $d->format('Y-m-d');
-        }
-        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})/', $v, $m)) {
-            return checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]) : null;
-        }
-        if (preg_match('#^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})#', $v, $m)) {
-            $y = (int) $m[3];
-            if ($y < 100) $y += 2000;
-            return checkdate((int) $m[2], (int) $m[1], $y) ? sprintf('%04d-%02d-%02d', $y, $m[2], $m[1]) : null;
-        }
-        return null;
     }
 }

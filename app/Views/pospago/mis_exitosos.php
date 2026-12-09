@@ -34,9 +34,10 @@
       <thead class="bg-slate-800 text-slate-200 text-left">
         <tr>
           <th class="px-4 py-3">ID</th>
+          <th class="px-4 py-3">Número asignado</th>
+          <th class="px-4 py-3">Compañía</th>
           <th class="px-4 py-3">Cliente</th>
           <th class="px-4 py-3">Plan</th>
-          <th class="px-4 py-3">Línea</th>
           <th class="px-4 py-3">Fecha realizada</th>
           <th class="px-4 py-3">Llamada</th>
           <th class="px-4 py-3"></th>
@@ -46,16 +47,17 @@
         <?php foreach ($filas as $r): ?>
           <tr class="hover:bg-slate-50">
             <td class="px-4 py-3 font-medium text-slate-800"><?= sprintf('POS-%06d', $r['id']) ?></td>
+            <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['numero_asignado'] ?? '—') ?></td>
+            <td class="px-4 py-3"><?= badgeCompania($r['compania_original'] ?? null) ?></td>
             <td class="px-4 py-3 text-slate-700"><?= htmlspecialchars($r['nombre_completo']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['plan_nombre']) ?></td>
-            <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['numero_asignado'] ?? '—') ?></td>
             <td class="px-4 py-3 text-slate-500"><?= !empty($r['fecha_realizada']) ? htmlspecialchars(date('d/m/Y', strtotime($r['fecha_realizada']))) : '—' ?></td>
             <td class="px-4 py-3"><span class="inline-block px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700"><?= htmlspecialchars(str_replace('_', ' ', $r['gestion_llamada'])) ?></span></td>
             <td class="px-4 py-3"><a class="text-indigo-600 hover:underline inline-flex items-center justify-center p-2.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-800" href="<?= url('pospago/detalle/' . (int) $r['id']) ?>" title="Ver detalle" aria-label="Ver detalle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="w-4 h-4" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3"/></svg><span>Ver detalle</span></a></td>
           </tr>
         <?php endforeach; ?>
         <?php if (empty($filas)): ?>
-          <tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Aún no tienes trámites exitosos<?= ($filtros['buscar'] !== '' || $filtros['desde'] !== '' || $filtros['hasta'] !== '') ? ' con esos filtros' : '' ?>.</td></tr>
+          <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Aún no tienes trámites exitosos<?= ($filtros['buscar'] !== '' || $filtros['desde'] !== '' || $filtros['hasta'] !== '') ? ' con esos filtros' : '' ?>.</td></tr>
         <?php endif; ?>
       </tbody>
     </table>

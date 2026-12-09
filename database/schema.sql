@@ -133,10 +133,10 @@ CREATE TABLE `gestion_sns_log` (
 CREATE TABLE `gestion_vinculacion_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `solicitud_id` int(11) NOT NULL,
-  `vinculacion` enum('VINCULADA','DESVINCULADO') NOT NULL,
+  `gestion_vinculacion` enum('VINCULADO','NO VINCULADO') NOT NULL,
   `usuario_id` int(11) DEFAULT NULL,
   `usuario_nombre` varchar(150) NOT NULL,
-  `archivo` varchar(200) DEFAULT NULL,
+  `archivo` varchar(200) DEFAULT NULL COMMENT 'Nombre del archivo cargado, o API si vino de la consulta',
   `fecha` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_solicitud` (`solicitud_id`),
@@ -159,6 +159,7 @@ CREATE TABLE `ofertas` (
 /*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `planes_pospago` (
   `plan_id` int(11) NOT NULL AUTO_INCREMENT,
+  `compania` enum('MOVISTAR','BAIT') NOT NULL DEFAULT 'MOVISTAR' COMMENT 'Compañía a la que pertenece el plan',
   `nombre` varchar(60) NOT NULL,
   `tipo_tramite` enum('PORTABILIDAD','PREPAGO') NOT NULL,
   `datos` varchar(40) DEFAULT NULL,
@@ -167,7 +168,7 @@ CREATE TABLE `planes_pospago` (
   `activo` tinyint(1) NOT NULL DEFAULT 1,
   `orden` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`plan_id`),
-  UNIQUE KEY `uq_plan` (`nombre`,`tipo_tramite`)
+  UNIQUE KEY `uq_plan` (`compania`,`nombre`,`tipo_tramite`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -195,6 +196,7 @@ CREATE TABLE `roles` (
 /*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `solicitudes_pospago` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
+  `compania_original` enum('MOVISTAR','BAIT') NOT NULL DEFAULT 'MOVISTAR' COMMENT 'Compañía con la que se capturó el trámite',
   `icc` varchar(22) DEFAULT NULL,
   `numero_asignado` char(10) DEFAULT NULL,
   `fecha_creacion` date NOT NULL,
@@ -218,6 +220,7 @@ CREATE TABLE `solicitudes_pospago` (
   `ine_ocr` varchar(13) NOT NULL,
   `tipo_sim` enum('ESIM','FISICA','ENTREGA_INMEDIATA') NOT NULL,
   `modelo_equipo` varchar(100) DEFAULT NULL,
+  `imei` varchar(17) DEFAULT NULL COMMENT 'IMEI del equipo (13 a 17 dígitos)',
   `entrega_calle` varchar(120) DEFAULT NULL,
   `entrega_numero` varchar(30) DEFAULT NULL,
   `entrega_mz` varchar(30) DEFAULT NULL,
@@ -248,26 +251,31 @@ CREATE TABLE `solicitudes_pospago` (
   `comprobante_formato` varchar(10) DEFAULT NULL,
   `comprobante_fecha` datetime DEFAULT NULL,
   `numero_orden` varchar(40) DEFAULT NULL,
-  `realizada_por` varchar(150) DEFAULT NULL,
+  `usuario_realizada` varchar(150) DEFAULT NULL,
   `fecha_realizada` datetime DEFAULT NULL,
-  `comentarios_movistar` text DEFAULT NULL,
-  `fecha_pago_movistar` date DEFAULT NULL,
+  `estatus_actual` varchar(30) DEFAULT NULL COMMENT 'Gestión de Movistar: estatus actual de la línea (ACTIVO pasa a vinculación)',
+  `estatus_pago` varchar(30) DEFAULT NULL COMMENT 'Gestión de Movistar: estatus de pago (CORRIENTE pasa a vinculación)',
   `movistar_actualizado` datetime DEFAULT NULL,
   `compania_telefonica_sns` enum('MOVISTAR','AT&T','TELCEL','BAIT') DEFAULT NULL,
   `gestion_llamada` enum('CONTESTO','BUZON','NO_EXISTE','ACTIVA_CONTESTO','ACTIVA_NO_CONTESTO') DEFAULT NULL,
-  `gestion_usuario` varchar(150) DEFAULT NULL,
-  `gestion_fecha` datetime DEFAULT NULL,
+  `usuario_gestion_llamada` varchar(150) DEFAULT NULL,
+  `fecha_gestion_llamada_pago` datetime DEFAULT NULL COMMENT 'Fecha de la gestión de llamada; el reporte de pago toma la del día anterior',
   `gestion_sns_usuario` varchar(150) DEFAULT NULL,
   `gestion_sns_fecha` datetime DEFAULT NULL,
-  `vinculacion` enum('VINCULADA','DESVINCULADO') DEFAULT NULL,
-  `vinculacion_usuario` varchar(150) DEFAULT NULL,
-  `vinculacion_fecha` datetime DEFAULT NULL,
+  `gestion_vinculacion` enum('VINCULADO','NO VINCULADO') DEFAULT NULL,
+  `gestion_usuario_vinculacion` varchar(150) DEFAULT NULL,
+  `gestion_fecha_vinculacion` datetime DEFAULT NULL,
   `motivo_rechazo` enum('DATOS_PERSONALES_ERRONEOS','LISTA_NEGRA') DEFAULT NULL,
   `comentario_rechazo` text DEFAULT NULL,
-  `rechazada_por` varchar(150) DEFAULT NULL,
+  `usuario_rechazada` varchar(150) DEFAULT NULL,
   `fecha_rechazo` datetime DEFAULT NULL,
   `fecha_reproceso` datetime DEFAULT NULL,
   `control_sim_enviado` datetime DEFAULT NULL,
+  `fecha_confirmacion_seguimiento` datetime DEFAULT NULL COMMENT 'Cuándo el vendedor confirmó el aviso de seguimiento (Enterado)',
+  `seguimiento_public_id` varchar(255) DEFAULT NULL COMMENT 'Captura de WhatsApp (Cloudinary, privada)',
+  `seguimiento_version` varchar(20) DEFAULT NULL,
+  `seguimiento_formato` varchar(10) DEFAULT NULL,
+  `seguimiento_fecha` datetime DEFAULT NULL COMMENT 'Cuándo se subió la evidencia',
   PRIMARY KEY (`id`),
   KEY `idx_fecha` (`fecha_creacion`),
   KEY `idx_estado` (`estado`),
@@ -277,10 +285,14 @@ CREATE TABLE `solicitudes_pospago` (
   KEY `idx_gestion` (`gestion_llamada`),
   KEY `fk_pos_plan` (`plan_id`),
   KEY `idx_sns` (`compania_telefonica_sns`),
-  KEY `idx_vinculacion` (`vinculacion`),
   KEY `idx_icc` (`icc`),
   KEY `idx_control_sim` (`control_sim_enviado`),
   KEY `idx_motivo_rechazo` (`motivo_rechazo`),
+  KEY `idx_seguimiento` (`asesor_id`,`estado`,`seguimiento_fecha`),
+  KEY `idx_estatus_movistar` (`estatus_actual`,`estatus_pago`),
+  KEY `idx_gestion_vinculacion` (`gestion_vinculacion`),
+  KEY `idx_fecha_llamada_pago` (`fecha_gestion_llamada_pago`),
+  KEY `idx_compania_original` (`compania_original`),
   CONSTRAINT `fk_pos_plan` FOREIGN KEY (`plan_id`) REFERENCES `planes_pospago` (`plan_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -338,10 +350,15 @@ INSERT INTO `roles` VALUES (5,'VENDEDOR');
 INSERT INTO `roles` VALUES (6,'MEGATAE');
 
 -- Planes Pospago (edítalos según la oferta vigente)
-INSERT INTO `planes_pospago` VALUES (1,'Pro 11','PORTABILIDAD','22 GB',105.00,52.00,1,1);
-INSERT INTO `planes_pospago` VALUES (2,'Pro 13','PORTABILIDAD','26 GB',120.00,20.00,1,2);
-INSERT INTO `planes_pospago` VALUES (3,'Pro30','PREPAGO','60 GB',349.00,50.00,1,3);
-INSERT INTO `planes_pospago` VALUES (4,'Pro Ilimitado 60','PREPAGO',NULL,599.00,10.00,1,4);
+INSERT INTO `planes_pospago` VALUES (1,'MOVISTAR','Pro 11','PORTABILIDAD','22 GB',105.00,52.00,1,1);
+INSERT INTO `planes_pospago` VALUES (2,'MOVISTAR','Pro 13','PORTABILIDAD','26 GB',120.00,20.00,1,2);
+INSERT INTO `planes_pospago` VALUES (3,'MOVISTAR','Pro30','PREPAGO','60 GB',349.00,50.00,1,3);
+INSERT INTO `planes_pospago` VALUES (4,'MOVISTAR','Pro Ilimitado 60','PREPAGO',NULL,599.00,10.00,1,4);
+INSERT INTO `planes_pospago` VALUES (5,'BAIT','PLAN 1','PREPAGO',NULL,249.00,225.00,1,101);
+INSERT INTO `planes_pospago` VALUES (6,'BAIT','PLAN 2','PREPAGO',NULL,339.00,306.00,1,102);
+INSERT INTO `planes_pospago` VALUES (7,'BAIT','PLAN 1','PORTABILIDAD',NULL,199.00,180.00,1,103);
+INSERT INTO `planes_pospago` VALUES (8,'BAIT','PLAN 2','PORTABILIDAD',NULL,249.00,225.00,1,104);
+INSERT INTO `planes_pospago` VALUES (9,'BAIT','PLAN 3','PORTABILIDAD',NULL,339.00,306.00,1,105);
 
 SET FOREIGN_KEY_CHECKS = 1;
 

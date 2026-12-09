@@ -6,6 +6,7 @@
   $label = 'block text-sm font-medium text-slate-700 mb-1';
   $miId  = (int) ($_SESSION['usuario_id'] ?? 0);
   $asesorSel = (int) ($old['asesor_id'] ?? $miId);
+  $companiaSel = in_array($old['compania_original'] ?? '', ['MOVISTAR', 'BAIT'], true) ? $old['compania_original'] : 'MOVISTAR';
 ?>
 
 <div class="mb-6">
@@ -28,6 +29,21 @@
 </style>
 
 <form method="POST" action="<?= url('pospago/nuevo') ?>" enctype="multipart/form-data" class="space-y-6" id="formPospago" novalidate>
+
+  <!-- ===== Compañía ===== -->
+  <section class="bg-white rounded-2xl shadow p-6">
+    <h3 class="font-semibold text-slate-800 mb-1">Compañía</h3>
+    <p class="text-sm text-slate-500 mb-4">Los datos que se piden y los planes cambian según la compañía.</p>
+    <div class="grid grid-cols-2 gap-3 max-w-md">
+      <?php foreach (['MOVISTAR' => 'Movistar', 'BAIT' => 'BAIT'] as $val => $txt): ?>
+        <label class="cursor-pointer border border-slate-200 rounded-xl px-4 py-3 text-center font-semibold text-slate-700 hover:border-indigo-400 has-[:checked]:border-indigo-600 has-[:checked]:bg-indigo-50 has-[:checked]:text-indigo-700">
+          <input type="radio" name="compania_original" value="<?= $val ?>" class="sr-only" onchange="actualizarCompania()"
+                 <?= $companiaSel === $val ? 'checked' : '' ?>>
+          <?= $txt ?>
+        </label>
+      <?php endforeach; ?>
+    </div>
+  </section>
 
   <!-- ===== Datos personales ===== -->
   <section class="bg-white rounded-2xl shadow p-6">
@@ -134,11 +150,19 @@
   <!-- ===== SIM ===== -->
   <section class="bg-white rounded-2xl shadow p-6">
     <h3 class="font-semibold text-slate-800 mb-4">Tipo de SIM</h3>
+
+    <!-- BAIT: IMEI del equipo -->
+    <div id="bloqueImei" class="hidden mb-4 max-w-md">
+      <label class="<?= $label ?>">IMEI del equipo * <span class="text-slate-400 font-normal">(13 a 17 dígitos)</span></label>
+      <input type="text" name="imei" maxlength="17" inputmode="numeric" autocomplete="off" value="<?= $o('imei') ?>"
+             oninput="this.value=this.value.replace(/\D/g,'')" class="<?= $input ?>">
+    </div>
+
     <div class="flex gap-6 mb-4 text-sm">
       <label class="inline-flex items-center gap-2">
         <input type="radio" name="tipo_sim" value="ESIM" <?= $sel('tipo_sim', 'ESIM') ?> onchange="actualizarSim()"> eSIM
       </label>
-      <label class="inline-flex items-center gap-2">
+      <label class="inline-flex items-center gap-2" id="opcionFisica">
         <input type="radio" name="tipo_sim" value="FISICA" <?= $sel('tipo_sim', 'FISICA') ?> onchange="actualizarSim()"> SIM física
       </label>
       <label class="inline-flex items-center gap-2">
@@ -156,6 +180,21 @@
     <div id="bloqueEsim" class="hidden">
       <label class="<?= $label ?>">Modelo del equipo *</label>
       <input type="text" name="modelo_equipo" value="<?= $o('modelo_equipo') ?>" placeholder="Ej. iPhone 13, Galaxy S23" class="<?= $input ?>">
+    </div>
+
+    <!-- BAIT eSIM: ICC y número asignado -->
+    <div id="bloqueEsimBait" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div>
+        <label class="<?= $label ?>">ICC de la eSIM *</label>
+        <input type="text" name="icc_esim" maxlength="22" autocomplete="off" value="<?= $o('icc_esim') ?>"
+               oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')"
+               placeholder="18 a 22 caracteres" class="<?= $input ?> uppercase">
+      </div>
+      <div>
+        <label class="<?= $label ?>">Número asignado * <span class="text-slate-400 font-normal">(10 dígitos)</span></label>
+        <input type="tel" name="numero_asignado" maxlength="10" inputmode="numeric" autocomplete="off" value="<?= $o('numero_asignado') ?>"
+               oninput="this.value=this.value.replace(/\D/g,'')" class="<?= $input ?>">
+      </div>
     </div>
 
     <div id="bloqueFisica" class="hidden" data-cp-grupo="entrega">
@@ -231,7 +270,7 @@
     <div id="listaPlanes" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
       <?php foreach ($planes as $pl): ?>
         <label class="plan-card hidden cursor-pointer border border-slate-200 rounded-xl p-4 hover:border-indigo-400 has-[:checked]:border-indigo-600 has-[:checked]:bg-indigo-50"
-               data-tramite="<?= htmlspecialchars($pl['tipo_tramite']) ?>">
+               data-tramite="<?= htmlspecialchars($pl['tipo_tramite']) ?>" data-compania="<?= htmlspecialchars($pl['compania']) ?>">
           <input type="radio" name="plan_id" value="<?= $pl['plan_id'] ?>" class="mr-2"
                  <?= ((string) ($old['plan_id'] ?? '') === (string) $pl['plan_id']) ? 'checked' : '' ?>>
           <span class="font-semibold text-slate-800"><?= htmlspecialchars($pl['nombre']) ?></span>
@@ -336,9 +375,26 @@
 <script>
   var URL_CP = <?= json_encode(url('pospago/cp') . '/') ?>;
 
+  function companiaActual() {
+    return (document.querySelector('input[name="compania_original"]:checked') || {}).value || 'MOVISTAR';
+  }
+
+  // BAIT: pide IMEI, solo eSIM (ICC + número asignado) o entrega inmediata, y sus propios planes
+  function actualizarCompania() {
+    var bait = companiaActual() === 'BAIT';
+    document.getElementById('bloqueImei').classList.toggle('hidden', !bait);
+    document.getElementById('opcionFisica').classList.toggle('hidden', bait);
+    var fis = document.querySelector('input[name="tipo_sim"][value="FISICA"]');
+    if (bait && fis.checked) fis.checked = false;
+    actualizarSim();
+    actualizarTramite();
+  }
+
   function actualizarSim() {
     var v = (document.querySelector('input[name="tipo_sim"]:checked') || {}).value;
-    document.getElementById('bloqueEsim').classList.toggle('hidden', v !== 'ESIM');
+    var bait = companiaActual() === 'BAIT';
+    document.getElementById('bloqueEsim').classList.toggle('hidden', v !== 'ESIM' || bait);
+    document.getElementById('bloqueEsimBait').classList.toggle('hidden', v !== 'ESIM' || !bait);
     document.getElementById('bloqueFisica').classList.toggle('hidden', v !== 'FISICA');
     document.getElementById('bloqueEntregaInmediata').classList.toggle('hidden', v !== 'ENTREGA_INMEDIATA');
   }
@@ -351,8 +407,9 @@
   function actualizarTramite() {
     var v = (document.querySelector('input[name="tipo_tramite"]:checked') || {}).value;
     document.getElementById('avisoTramite').classList.toggle('hidden', !!v);
+    var comp = companiaActual();
     document.querySelectorAll('.plan-card').forEach(function (c) {
-      var visible = c.dataset.tramite === v;
+      var visible = c.dataset.tramite === v && c.dataset.compania === comp;
       c.classList.toggle('hidden', !visible);
       if (!visible) c.querySelector('input').checked = false;
     });
@@ -488,8 +545,18 @@
     }
 
     if (!sim) { alert_inline('Selecciona el tipo de SIM.'); ok = false; }
-    if (sim === 'ESIM') req('modelo_equipo', 'Indica el modelo del equipo.');
-    if (sim === 'ENTREGA_INMEDIATA') {
+    var bait = companiaActual() === 'BAIT';
+    if (bait) {
+      req('imei', 'El IMEI debe tener de 13 a 17 dígitos.', function (v) { return /^\d{13,17}$/.test(v); });
+    }
+    if (sim === 'ESIM' && !bait) req('modelo_equipo', 'Indica el modelo del equipo.');
+    if (sim === 'ESIM' && bait) {
+      req('icc_esim', 'El ICC debe tener de 18 a 22 caracteres (letras y números).', function (v) { return /^[0-9A-Z]{18,22}$/.test(v.trim().toUpperCase()); });
+      req('numero_asignado', 'Deben ser 10 dígitos.', function (v) { return /^\d{10}$/.test(v); });
+    }
+    if (sim === 'ENTREGA_INMEDIATA' && bait) {
+      req('icc', 'En BAIT el ICC debe tener exactamente 20 caracteres (letras y números).', function (v) { return /^[0-9A-Z]{20}$/.test(v.trim().toUpperCase()); });
+    } else if (sim === 'ENTREGA_INMEDIATA') {
       req('icc', 'El ICC debe tener de 18 a 22 caracteres (letras y números).', function (v) { return /^[0-9A-Z]{18,22}$/.test(v.trim().toUpperCase()); });
     }
     if (sim === 'FISICA') {
@@ -595,8 +662,7 @@
   });
 
   // El campo de asesor de solo lectura no entra en las reglas
-  actualizarSim();
-  actualizarTramite();
+  actualizarCompania();
   actualizarComprobante();
 </script>
 

@@ -88,7 +88,7 @@ class SnsController extends Controller
         }
         if (!$this->modelo->getElegible($id)) {
             http_response_code(404);
-            echo json_encode(['ok' => false, 'error' => 'La solicitud no existe o aún no cumple el flujo (Realizada, gestión de Movistar y vinculación).']);
+            echo json_encode(['ok' => false, 'error' => 'La solicitud no existe o aún no cumple el flujo (Realizada, Gestión de estatus y VINCULADO).']);
             exit;
         }
 

@@ -66,6 +66,13 @@ abstract class Controller
         $_SESSION['ultima_actividad'] = $ahora;
     }
 
+    // ¿Es el usuario ENCARGADO_01? Tiene permisos reducidos en las gestiones de Pospago.
+    protected function esEncargadoUno()
+    {
+        return ($_SESSION['rol'] ?? '') === 'ENCARGADO'
+            && strcasecmp((string) ($_SESSION['correo'] ?? ''), 'ENCARGADO_01') === 0;
+    }
+
     // Verifica que el usuario tenga uno de los roles permitidos
     protected function requireRole($rolesPermitidos = [])
     {
