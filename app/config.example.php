@@ -31,7 +31,7 @@ define('CLOUDINARY', [
 
 // ---- API de vinculación ----
 define('VINCULACION_API', [
-    'url'             => 'http://94.74.74.161:8010/api/v1/distribuidores/enrolamiento/{dn}',
+    'url'             => '',
     'api_key'         => '',
     'consumer_name'   => '',
     // Nombre de los headers en que viajan la API key y el consumerName
