@@ -37,12 +37,15 @@
   $puedeCorregir = !$esCaptura && empty($soloLectura) && $rechazada && $s['motivo_rechazo'] === 'DATOS_PERSONALES_ERRONEOS';
   // El comprobante se carga una sola vez: solo mientras esté Pendiente (y no en lista negra)
   $puedeSubirComprobante = !$recibido && !$listaNegra && in_array($_SESSION['rol'], ['VENDEDOR', 'ADMIN'], true);
-  $volver = !empty($soloLectura) ? 'pospago/movistar' : ($esCaptura ? 'pospago/solicitudes' : 'pospago/misSolicitudes');
+  $volver = !empty($esEncargadoUno) ? 'pospago/movistar' : (($esCaptura || !empty($soloLectura)) ? 'pospago/solicitudes' : 'pospago/misSolicitudes');
 ?>
 
 <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
   <div>
-    <h2 class="text-2xl font-bold text-slate-800">Solicitud <?= sprintf('POS-%06d', $s['id']) ?></h2>
+    <h2 class="text-2xl font-bold text-slate-800">Solicitud <?= sprintf('POS-%06d', $s['id']) ?>
+      <?php $esBaitS = ($s['compania_original'] ?? 'MOVISTAR') === 'BAIT'; ?>
+      <span class="ml-2 align-middle inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold <?= $esBaitS ? 'bg-orange-100 text-orange-700' : 'bg-sky-100 text-sky-700' ?>"><?= $esBaitS ? 'BAIT' : 'MOVISTAR' ?></span>
+    </h2>
     <p class="text-sm text-slate-500 mt-1">
       Creada el <?= htmlspecialchars(date('d/m/Y', strtotime($s['fecha_creacion']))) ?> · Asesor: <?= $h($s['asesor_nombre']) ?>
     </p>
@@ -74,7 +77,7 @@
     <p class="font-semibold">Solicitud rechazada · <?= htmlspecialchars($motivoTxt) ?></p>
     <?php if (!empty($s['comentario_rechazo'])): ?><p class="mt-1 whitespace-pre-line"><?= htmlspecialchars((string) $s['comentario_rechazo']) ?></p><?php endif; ?>
     <p class="text-xs text-red-600 mt-2">
-      <?= $h($s['rechazada_por']) ?><?= !empty($s['fecha_rechazo']) ? ' · ' . htmlspecialchars(date('d/m/Y H:i', strtotime($s['fecha_rechazo']))) : '' ?>
+      <?= $h($s['usuario_rechazada']) ?><?= !empty($s['fecha_rechazo']) ? ' · ' . htmlspecialchars(date('d/m/Y H:i', strtotime($s['fecha_rechazo']))) : '' ?>
       <?php if ($listaNegra): ?> · Rechazo definitivo: no se procesa ni se envía a control_sim.<?php endif; ?>
     </p>
     <?php if ($puedeCorregir): ?>
@@ -182,7 +185,11 @@
   <section class="bg-white rounded-2xl shadow p-6">
     <h3 class="font-semibold text-slate-800 mb-2">SIM · <?= $esEsim ? 'eSIM' : ($esInmediata ? 'Entrega inmediata' : 'Física (entrega a domicilio)') ?></h3>
     <dl class="divide-y divide-slate-100">
-      <?php if ($esEsim) {
+      <?php if (!empty($s['imei'])) $fila('IMEI del equipo', $s['imei']);
+            if ($esEsim && $esBaitS) {
+              $fila('ICC', $s['icc']);
+              $fila('Número asignado', $s['numero_asignado']);
+            } elseif ($esEsim) {
               $fila('Modelo del equipo', $s['modelo_equipo']);
             } elseif ($esInmediata) {
               $fila('ICC', $s['icc']);
@@ -276,7 +283,7 @@
     <h3 class="font-semibold text-slate-800 mb-1">Información operativa</h3>
     <p class="text-xs text-slate-400 mb-4">
       <?php if ($realizada): ?>
-        Realizada por <?= $h($s['realizada_por']) ?> el <?= !empty($s['fecha_realizada']) ? htmlspecialchars(date('d/m/Y H:i', strtotime($s['fecha_realizada']))) : '—' ?>.
+        Realizada por <?= $h($s['usuario_realizada']) ?> el <?= !empty($s['fecha_realizada']) ? htmlspecialchars(date('d/m/Y H:i', strtotime($s['fecha_realizada']))) : '—' ?>.
         Puedes seguir actualizando el seguimiento.
       <?php else: ?>
         Para marcarla como Realizada se requiere el número de orden<?= $port ? '' : ' y el número prepago asignado' ?>. El ICC es opcional.
@@ -310,49 +317,59 @@
       </div>
 
       <div class="border-t border-slate-100 pt-4">
-        <h4 class="font-medium text-slate-700 mb-3 text-sm">Seguimiento posterior <span class="text-slate-400 font-normal">(se puede completar días después)</span></h4>
+        <h4 class="font-medium text-slate-700 mb-1 text-sm">Filtros de validación de pago </h4>
+        <p class="text-xs text-slate-400 mb-3">Estatus → Vinculación → SNS → Llamadas. Cada filtro se habilita cuando el anterior se cumple.</p>
+        <?php
+          $estDis = $realizada ? '' : 'disabled';
+          $estCls = $realizada ? '' : 'bg-slate-100 text-slate-500 cursor-not-allowed';
+          $etqVinc = ['VINCULADO' => 'Vinculado', 'NO VINCULADO' => 'No vinculado'];
+        ?>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="<?= $label ?>">Compañía telefónica (SNS)</label>
+            <label class="<?= $label ?>">1 · Estatus actual</label>
+            <input type="text" name="estatus_actual" maxlength="30" value="<?= $f('estatus_actual') ?>" placeholder="ACTIVO" <?= $estDis ?>
+                   oninput="this.value=this.value.toUpperCase()" class="<?= $input ?> <?= $estCls ?>">
+          </div>
+          <?php if (empty($esBaitS)): ?>
+          <div>
+            <label class="<?= $label ?>">1 · Estatus pago</label>
+            <input type="text" name="estatus_pago" maxlength="30" value="<?= $f('estatus_pago') ?>" placeholder="CORRIENTE" <?= $estDis ?>
+                   oninput="this.value=this.value.toUpperCase()" class="<?= $input ?> <?= $estCls ?>">
+          </div>
+          <?php endif; ?>
+          <p class="md:col-span-2 -mt-2 text-xs text-slate-400">
+            <?php if (!$realizada): ?>
+              La gestión de estatus se habilita cuando la solicitud esté Realizada.
+            <?php else: ?>
+              Pasa a vinculación solo con <strong>ACTIVO</strong><?= empty($esBaitS) ? ' y <strong>CORRIENTE</strong>' : ' (BAIT: no usa estatus pago; se gestiona por ICC)' ?>.
+              <?php if (!empty($s['movistar_actualizado'])): ?>Última actualización: <?= htmlspecialchars(date('d/m/Y H:i', strtotime($s['movistar_actualizado']))) ?>.<?php endif; ?>
+            <?php endif; ?>
+          </p>
+          <div>
+            <label class="<?= $label ?>">2 · Vinculación</label>
+            <input type="text" readonly tabindex="-1"
+                   value="<?= htmlspecialchars($etqVinc[$s['gestion_vinculacion'] ?? ''] ?? 'Sin gestionar') ?>"
+                   class="<?= $input ?> bg-slate-100 text-slate-600 cursor-not-allowed">
+            <?php if (!empty($s['gestion_fecha_vinculacion'])): ?>
+              <p class="text-xs text-slate-400 mt-1">Gestionó <?= $h($s['gestion_usuario_vinculacion']) ?> el <?= htmlspecialchars(date('d/m/Y H:i', strtotime($s['gestion_fecha_vinculacion']))) ?>.</p>
+            <?php else: ?>
+              <p class="text-xs text-slate-400 mt-1">Se gestiona en Pospago → Gestión → Vinculación (API o archivo).</p>
+            <?php endif; ?>
+          </div>
+          <div>
+            <label class="<?= $label ?>">3 · Compañía telefónica (SNS)</label>
             <input type="text" readonly tabindex="-1"
                    value="<?= htmlspecialchars($etiquetasSns[$s['compania_telefonica_sns'] ?? ''] ?? 'Sin definir') ?>"
                    class="<?= $input ?> bg-slate-100 text-slate-600 cursor-not-allowed">
-            <p class="text-xs text-slate-400 mt-1">Se gestiona en Pospago → Gestión SNS.</p>
+            <p class="text-xs text-slate-400 mt-1">Se gestiona en Pospago → Gestión → SNS.</p>
           </div>
           <div>
-            <label class="<?= $label ?>">Vinculación</label>
-            <input type="text" readonly tabindex="-1"
-                   value="<?= htmlspecialchars(!empty($s['vinculacion']) ? ($s['vinculacion'] === 'VINCULADA' ? 'Vinculada' : 'Desvinculado') : 'Sin gestionar') ?>"
-                   class="<?= $input ?> bg-slate-100 text-slate-600 cursor-not-allowed">
-            <?php if (!empty($s['vinculacion_fecha'])): ?>
-              <p class="text-xs text-slate-400 mt-1">Gestionó <?= $h($s['vinculacion_usuario']) ?> el <?= htmlspecialchars(date('d/m/Y H:i', strtotime($s['vinculacion_fecha']))) ?>.</p>
-            <?php else: ?>
-              <p class="text-xs text-slate-400 mt-1">Se carga por archivo en Pospago → Gestión de vinculación.</p>
-            <?php endif; ?>
-          </div>
-          <div>
-            <label class="<?= $label ?>">Gestión de llamada</label>
+            <label class="<?= $label ?>">4 · Gestión de llamada</label>
             <input type="text" readonly tabindex="-1"
                    value="<?= htmlspecialchars(!empty($s['gestion_llamada']) ? str_replace('_', ' ', $s['gestion_llamada']) : 'Sin gestionar') ?>"
                    class="<?= $input ?> bg-slate-100 text-slate-600 cursor-not-allowed">
-            <?php if (!empty($s['gestion_fecha'])): ?>
-              <p class="text-xs text-slate-400 mt-1">Gestionó <?= $h($s['gestion_usuario']) ?> el <?= htmlspecialchars(date('d/m/Y H:i', strtotime($s['gestion_fecha']))) ?>.</p>
-            <?php endif; ?>
-          </div>
-          <div>
-            <label class="<?= $label ?>">Fecha de pago de Movistar</label>
-            <input type="date" name="fecha_pago_movistar" value="<?= $f('fecha_pago_movistar') ?>"
-                   class="<?= $input ?> <?= $realizada ? '' : 'bg-slate-100 text-slate-500 cursor-not-allowed' ?>" <?= $realizada ? '' : 'disabled' ?>>
-            <?php if (!$realizada): ?>
-              <p class="text-xs text-slate-400 mt-1">La gestión de Movistar se habilita cuando la solicitud esté Realizada.</p>
-            <?php endif; ?>
-          </div>
-          <div class="md:col-span-2">
-            <label class="<?= $label ?>">Comentarios de Movistar</label>
-            <textarea name="comentarios_movistar" rows="3" maxlength="2000" <?= $realizada ? '' : 'disabled' ?>
-                      class="<?= $input ?> <?= $realizada ? '' : 'bg-slate-100 text-slate-500 cursor-not-allowed' ?>"><?= $f('comentarios_movistar') ?></textarea>
-            <?php if (!empty($s['movistar_actualizado'])): ?>
-              <p class="text-xs text-slate-400 mt-1">Última actualización de Movistar: <?= htmlspecialchars(date('d/m/Y H:i', strtotime($s['movistar_actualizado']))) ?></p>
+            <?php if (!empty($s['fecha_gestion_llamada_pago'])): ?>
+              <p class="text-xs text-slate-400 mt-1">Gestionó <?= $h($s['usuario_gestion_llamada']) ?> el <?= htmlspecialchars(date('d/m/Y H:i', strtotime($s['fecha_gestion_llamada_pago']))) ?>.</p>
             <?php endif; ?>
           </div>
         </div>
@@ -377,6 +394,48 @@
   </section>
   <?php endif; /* !rechazada */ ?>
   <?php endif; /* esCaptura */ ?>
+
+  <?php
+    // ===== Seguimiento del primer pago (recordatorio por WhatsApp) =====
+    $diasSeg   = (int) SolicitudPospago::DIAS_SEGUIMIENTO;
+    $diasCrea  = (int) floor((strtotime(date('Y-m-d')) - strtotime($s['fecha_creacion'])) / 86400);
+    $tieneEvid = !empty($s['seguimiento_public_id']);
+    $aplicaSeg = $realizada && !empty($s['numero_asignado']) && $diasCrea >= $diasSeg;
+  ?>
+  <?php if ($tieneEvid || $aplicaSeg): ?>
+  <section class="bg-white rounded-2xl shadow p-6 lg:col-span-2">
+    <div class="flex items-start justify-between gap-3 flex-wrap mb-3">
+      <div>
+        <h3 class="font-semibold text-slate-800">Seguimiento del primer pago</h3>
+        <p class="text-xs text-slate-400 mt-0.5">Recordatorio por WhatsApp al número asignado, a partir de <?= $diasSeg ?> días de la fecha de creación.</p>
+      </div>
+      <?php if ($tieneEvid): ?>
+        <span class="inline-block px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">Evidencia cargada</span>
+      <?php elseif (!empty($s['fecha_confirmacion_seguimiento'])): ?>
+        <span class="inline-block px-2 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">Enterado · falta evidencia</span>
+      <?php else: ?>
+        <span class="inline-block px-2 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700">Sin confirmar por el vendedor</span>
+      <?php endif; ?>
+    </div>
+    <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm mb-4">
+      <div><dt class="text-xs text-slate-500">Días desde la creación</dt><dd class="text-slate-800"><?= $diasCrea ?></dd></div>
+      <div><dt class="text-xs text-slate-500">Aviso confirmado (Enterado)</dt><dd class="text-slate-800"><?= !empty($s['fecha_confirmacion_seguimiento']) ? htmlspecialchars(date('d/m/Y H:i', strtotime($s['fecha_confirmacion_seguimiento']))) : '—' ?></dd></div>
+      <div><dt class="text-xs text-slate-500">Evidencia cargada</dt><dd class="text-slate-800"><?= !empty($s['seguimiento_fecha']) ? htmlspecialchars(date('d/m/Y H:i', strtotime($s['seguimiento_fecha']))) : '—' ?></dd></div>
+    </dl>
+    <?php if ($tieneEvid): ?>
+      <a href="<?= url('pospago/evidenciaSeguimiento/' . $s['id']) ?>" target="_blank" rel="noopener" class="inline-block group relative"
+         data-visor-imagen data-visor-titulo="Captura de WhatsApp · <?= sprintf('POS-%06d', $s['id']) ?> · <?= htmlspecialchars($s['nombre_completo']) ?>"
+         title="Ver captura">
+        <img src="<?= url('pospago/evidenciaSeguimiento/' . $s['id']) ?>" alt="Captura de la conversación de WhatsApp"
+             class="max-h-64 rounded-lg border border-slate-200 bg-slate-50 cursor-zoom-in transition group-hover:opacity-90">
+        <span class="absolute bottom-2 right-2 rounded-md bg-slate-900/70 px-2 py-1 text-xs text-white">Clic para ampliar</span>
+      </a>
+      <?php require __DIR__ . '/../layout/_visor_imagen.php'; ?>
+    <?php elseif (($_SESSION['rol'] ?? '') === 'VENDEDOR'): ?>
+      <a href="<?= url('pospago/seguimiento') ?>" class="text-sm text-indigo-600 hover:underline">Ir a Seguimiento de pagos para enviar el recordatorio y adjuntar la captura →</a>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
 </div>
 
 <?php if (!$realizada && !$rechazada && $esCaptura): ?>
@@ -448,6 +507,7 @@
         'fecha_creacion' => $s['fecha_creacion'],
         'numero_asignado' => ($s['numero_asignado'] ?: ($port ? $s['numero_a_portar'] : '')),
         'icc' => $s['icc'], 'numero_orden' => $s['numero_orden'],
+        'compania_original' => $s['compania_original'] ?? 'MOVISTAR',
     ], JSON_UNESCAPED_UNICODE) ?>;
     var ES_PORT = <?= $port ? 'true' : 'false' ?>;
 

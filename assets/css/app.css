@@ -1,0 +1,273 @@
+/* ==========================================================
+   Sistema Ventas · capa de diseño global
+   Refina bordes, sombras, tipografía y estados SIN cambiar la
+   paleta. Se carga en header.php y login.php, sobre Tailwind.
+   (Tailwind CDN inyecta sus estilos después de este archivo,
+   por eso varios selectores llevan "body" o "#sidebar" delante:
+   así ganan en especificidad sin abusar de !important.)
+   ========================================================== */
+
+:root {
+  --sv-borde: #e2e8f0;          /* slate-200 */
+  --sv-borde-suave: #edf1f5;
+  --sv-borde-campo: #d5dce5;
+  --sv-acento: #4f46e5;         /* indigo-600 */
+  --sv-acento-anillo: rgba(79, 70, 229, .16);
+  --sv-sombra-card: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .03);
+  --sv-sombra-card-hover: 0 4px 12px rgba(15, 23, 42, .06), 0 1px 3px rgba(15, 23, 42, .04);
+  --sv-sombra-modal: 0 24px 48px -12px rgba(15, 23, 42, .25), 0 0 0 1px rgba(15, 23, 42, .05);
+  --sv-radio-card: 14px;
+}
+
+/* ---------- Tipografía ---------- */
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+body {
+  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
+  color: #1e293b;
+}
+body.bg-slate-100 { background-color: #f3f5f8; }
+
+/* Títulos de página: más finos y compactos */
+body main h2.text-2xl,
+body main h3.text-xl { font-weight: 650; letter-spacing: -.018em; }
+body main h2.text-2xl { color: #0f172a; }
+
+/* Números alineados en tablas y tarjetas de métricas */
+table, .text-3xl, .text-2xl { font-variant-numeric: tabular-nums; }
+body .text-3xl.font-bold { font-weight: 650; letter-spacing: -.02em; }
+
+/* ---------- Tarjetas / contenedores blancos ---------- */
+body .bg-white.shadow,
+body .bg-white.shadow-sm,
+body .bg-white.shadow-md {
+  box-shadow: var(--sv-sombra-card);
+  border: 1px solid var(--sv-borde);
+}
+body .bg-white.rounded-2xl { border-radius: var(--sv-radio-card); }
+body .bg-white.rounded-xl  { border-radius: 12px; }
+
+/* Tarjetas de métricas (grids de resumen): leve elevación al pasar */
+body .grid > .bg-white.shadow { transition: box-shadow .2s ease, transform .2s ease; }
+body .grid > .bg-white.shadow:hover { box-shadow: var(--sv-sombra-card-hover); }
+
+/* Ventanas modales */
+body .bg-white.shadow-xl,
+body .bg-white.shadow-2xl {
+  box-shadow: var(--sv-sombra-modal);
+  border: 0;
+}
+body .fixed.bg-black\/50,
+body .fixed.bg-black\/80,
+body .fixed.bg-black\/30 {
+  background-color: rgba(15, 23, 42, .55);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+/* Separadores más suaves */
+body .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: var(--sv-borde-suave); }
+body .border-slate-200 { border-color: var(--sv-borde); }
+
+/* ---------- Tablas ---------- */
+body table { border-collapse: separate; border-spacing: 0; }
+body thead th {
+  font-size: .6875rem;              /* 11px */
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .035em;
+  padding-top: .8rem;
+  padding-bottom: .8rem;
+}
+body thead.bg-slate-800 { background-color: #1e293b; }
+body thead.bg-slate-800 th { color: #cbd5e1; border-bottom: 1px solid #0f172a; }
+body thead.bg-slate-50 th,
+body thead.bg-slate-100 th { color: #64748b; border-bottom: 1px solid var(--sv-borde); }
+
+/* Esquinas redondeadas de la cabecera dentro de la tarjeta */
+body .rounded-2xl > table thead tr:first-child th:first-child { border-top-left-radius: calc(var(--sv-radio-card) - 1px); }
+body .rounded-2xl > table thead tr:first-child th:last-child  { border-top-right-radius: calc(var(--sv-radio-card) - 1px); }
+
+body tbody tr { transition: background-color .12s ease; }
+body tbody tr.hover\:bg-slate-50:hover { background-color: #f8fafc; }
+body tbody td { color: inherit; }
+/* Celdas un poco más compactas para que quepan más columnas sin scroll */
+body table th.px-4, body table td.px-4 { padding-left: .8rem; padding-right: .8rem; }
+body table tr > .px-4:first-child { padding-left: 1rem; }
+body table tr > .px-4:last-child  { padding-right: 1rem; }
+
+/* ---------- Campos de formulario ---------- */
+body input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([type=submit]):not([type=button]):not([type=range]).border,
+body select.border,
+body textarea.border {
+  border-color: var(--sv-borde-campo);
+  background-color: #fff;
+  transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+  box-shadow: 0 1px 1px rgba(15, 23, 42, .03);
+}
+body input.border:hover:not(:focus):not(:disabled),
+body select.border:hover:not(:focus):not(:disabled),
+body textarea.border:hover:not(:focus):not(:disabled) { border-color: #b8c2cf; }
+
+body input.border:focus,
+body select.border:focus,
+body textarea.border:focus {
+  outline: none;
+  border-color: var(--sv-acento) !important;
+  box-shadow: 0 0 0 3px var(--sv-acento-anillo) !important;
+}
+body input::placeholder,
+body textarea::placeholder { color: #94a3b8; }
+body input:disabled, body select:disabled, body textarea:disabled,
+body input[readonly].border { background-color: #f8fafc; color: #64748b; }
+
+body select.border {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='1.6'%3E%3Cpath d='M6 8l4 4 4-4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right .6rem center;
+  background-size: 1rem;
+  padding-right: 2.1rem;
+}
+
+body input[type=checkbox], body input[type=radio] { accent-color: var(--sv-acento); }
+
+/* Etiquetas de campos */
+body label.block.text-sm.font-medium { color: #334155; }
+
+/* ---------- Botones ---------- */
+body a.bg-indigo-600, body button.bg-indigo-600,
+body a.bg-slate-800,  body button.bg-slate-800,
+body a.bg-green-600,  body button.bg-green-600,
+body a.bg-red-600,    body button.bg-red-600,
+body a.bg-amber-600,  body button.bg-amber-600,
+body a.bg-slate-900,  body button.bg-slate-900 {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .14), inset 0 1px 0 rgba(255, 255, 255, .12);
+  transition: background-color .15s ease, box-shadow .15s ease, transform .08s ease;
+  letter-spacing: .005em;
+}
+body a.bg-indigo-600:hover, body button.bg-indigo-600:hover,
+body a.bg-slate-800:hover,  body button.bg-slate-800:hover,
+body a.bg-green-600:hover,  body button.bg-green-600:hover,
+body a.bg-red-600:hover,    body button.bg-red-600:hover,
+body a.bg-amber-600:hover,  body button.bg-amber-600:hover {
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .16), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+body a[class*="bg-"]:active, body button[class*="bg-"]:active { transform: translateY(1px); }
+
+/* Botones secundarios (con borde, fondo blanco o transparente) */
+body a.border.border-slate-200.rounded-lg,
+body button.border.border-slate-200.rounded-lg,
+body a.border.border-slate-300.rounded-lg,
+body button.border.border-slate-300.rounded-lg {
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+/* Foco visible de teclado en enlaces y botones */
+body a:focus-visible, body button:focus-visible {
+  outline: 2px solid var(--sv-acento);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+body button:disabled, body button[disabled] { opacity: .55; cursor: not-allowed; box-shadow: none; }
+
+/* ---------- Etiquetas de estado (badges) ---------- */
+body span.rounded-full.text-xs.font-semibold[class*="bg-"],
+body span.rounded-full.text-xs.font-medium[class*="bg-"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+  letter-spacing: .01em;
+  line-height: 1.1;
+}
+
+/* ---------- Avisos (éxito / error / advertencia) ---------- */
+body .bg-red-50.border, body .bg-green-50.border, body .bg-amber-50.border, body .bg-indigo-50.border {
+  border-radius: 10px;
+}
+
+/* ---------- Menú lateral ---------- */
+#sidebar {
+  background-color: #0f172a;
+  background-image: linear-gradient(180deg, #111a2e 0%, #0f172a 40%, #0c1322 100%);
+  border-right: 1px solid rgba(255, 255, 255, .06);
+}
+#sidebar .border-slate-700 { border-color: rgba(255, 255, 255, .07); }
+
+#sidebar nav a,
+#sidebar nav button {
+  position: relative;
+  border-radius: 9px;
+  transition: background-color .15s ease, color .15s ease;
+}
+#sidebar nav a:hover,
+#sidebar nav button:hover { background-color: rgba(255, 255, 255, .05); color: #fff; }
+
+/* Opción activa: fondo tenue + barra de acento a la izquierda */
+#sidebar nav a.bg-slate-700,
+#sidebar nav a.bg-slate-800,
+#sidebar nav button.bg-slate-700 {
+  background-color: rgba(255, 255, 255, .08);
+  color: #fff;
+}
+#sidebar nav a.bg-slate-700::before,
+#sidebar nav a.bg-slate-800::before {
+  content: '';
+  position: absolute;
+  left: -.75rem;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #818cf8;            /* indigo-400 */
+}
+/* Submenús: línea guía vertical y la barra activa se apoya sobre ella */
+#sidebar nav [id^="submenu"].pl-8 {
+  margin-left: 1.35rem;
+  padding-left: .65rem;
+  border-left: 1px solid rgba(255, 255, 255, .08);
+}
+#sidebar nav [id^="submenu"] a.bg-slate-700::before {
+  left: calc(-.65rem - 1px);
+  top: 18%;
+  bottom: 18%;
+  width: 2px;
+  border-radius: 2px;
+}
+
+#sidebar nav svg { opacity: .85; }
+#sidebar nav a:hover svg, #sidebar nav a.bg-slate-700 svg { opacity: 1; }
+
+#mobileMenuButton { box-shadow: 0 4px 14px rgba(15, 23, 42, .25); }
+
+/* ---------- Barras de desplazamiento discretas ---------- */
+* { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+#sidebar * { scrollbar-color: rgba(255, 255, 255, .15) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #94a3b8; }
+#sidebar ::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, .15); }
+
+/* ---------- Selección de texto ---------- */
+::selection { background: rgba(79, 70, 229, .18); }
+
+/* ---------- Login ---------- */
+body.sv-login {
+  background-color: #0f172a;
+  background-image:
+    radial-gradient(900px 500px at 15% -10%, rgba(79, 70, 229, .22), transparent 60%),
+    radial-gradient(700px 500px at 110% 110%, rgba(99, 102, 241, .14), transparent 60%);
+}
+body.sv-login .bg-white.shadow-xl {
+  box-shadow: 0 30px 60px -15px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .06);
+  border-radius: 18px;
+}
+
+/* ---------- Movimiento reducido ---------- */
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

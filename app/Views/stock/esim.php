@@ -76,7 +76,7 @@
 <?php endif; ?>
 
 <!-- ===================== Buscador (servidor; se conserva al paginar) ===================== -->
-<form method="GET" action="<?= url('stock/esim') ?>" data-sin-carga
+<form method="GET" action="<?= url('stock/esim') ?>" data-sin-carga data-busqueda-vivo="resultadosStock,contadorStock"
       class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 mb-4">
   <input type="hidden" name="url" value="stock/esim">
   <div class="relative w-full sm:flex-1">
@@ -90,26 +90,13 @@
            placeholder="Buscar por ICC o DN"
            class="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 py-2 text-sm
                   focus:outline-none focus:ring-2 focus:ring-indigo-500">
-    <?php if ($q !== ''): ?>
-      <a data-cargar href="<?= url('stock/esim') ?>"
-         class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-lg leading-none px-1"
+      <a href="<?= url('stock/esim') ?>" data-vivo-limpiar
+         class="<?= $q === '' ? 'hidden ' : '' ?>absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-lg leading-none px-1"
          title="Limpiar búsqueda" aria-label="Limpiar búsqueda">&times;</a>
-    <?php endif; ?>
   </div>
-  <p class="text-sm text-slate-500"><?= (int) $pg['total'] ?> registro<?= $pg['total'] === 1 ? '' : 's' ?></p>
+  <p id="contadorStock" class="text-sm text-slate-500"><?= (int) $pg['total'] ?> registro<?= $pg['total'] === 1 ? '' : 's' ?></p>
 </form>
-<script>
-  // Busca al dejar de escribir (400 ms)
-  (function () {
-    var i = document.getElementById('buscadorStockSrv'), t;
-    if (!i) return;
-    i.addEventListener('input', function () {
-      clearTimeout(t);
-      t = setTimeout(function () { if (window.cargandoMostrar) window.cargandoMostrar(); i.form.submit(); }, 400);
-    });
-  })();
-</script>
-
+<div id="resultadosStock">
 <!-- Tabla en escritorio / tarjetas en móvil -->
 <div class="md:bg-white md:rounded-2xl md:shadow md:overflow-x-auto">
   <table class="tabla-cards min-w-full text-sm md:whitespace-nowrap">
@@ -192,6 +179,7 @@
 </div>
 
 <?php require __DIR__ . '/../layout/_paginacion.php'; ?>
+</div>
 
 <!-- ===================== Modal: Cargar CSV ===================== -->
 <div id="modalCsv"

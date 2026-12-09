@@ -1,12 +1,22 @@
 <?php
 /**
- * VinculacionController: gestión de vinculación de Pospago por archivo (.xlsx / .csv).
- * Estatus posibles: VINCULADA, DESVINCULADO. Se relaciona por la línea (numero_asignado).
- * Registra la fecha en que se gestionó y el usuario que cargó el archivo.
- * Solo participan trámites REALIZADOS y gestionados por Movistar.
+ * VinculacionController: 2º filtro de validación de pago (Movistar -> Vinculación -> SNS -> Llamadas).
+ * Estatus: VINCULADO / NO VINCULADO (columna gestion_vinculacion). Solo VINCULADO pasa a SNS.
+ * Se relaciona por la línea (numero_asignado) y registra gestion_fecha_vinculacion y
+ * gestion_usuario_vinculacion. Solo participan trámites que pasaron la Gestión de estatus
+ * (MOVISTAR: ACTIVO + CORRIENTE; BAIT: ACTIVO).
+ * Formas de gestionar:
+ *   - Botón "Consultar vinculación" (solo MOVISTAR): recorre pendientes y NO VINCULADO consultando la API.
+ *   - BAIT: manual, con el selector de cada fila (vinculacion/gestionarManual).
+ *   - Archivo (.xlsx / .csv) como respaldo.
  * Roles: ADMIN, CAPTURA y ENCARGADO.
- *   GET/POST vinculacion/index -> pestañas Pendientes / Gestionadas / Cargar archivo
+ *   GET/POST vinculacion/index        -> pestañas Pendientes / Gestionadas / Cargar archivo
+ *   GET      vinculacion/porConsultar -> JSON con los trámites a consultar en la API
+ *   POST     vinculacion/consultarApi -> consulta un trámite en la API y guarda el resultado (JSON)
+ *   POST     vinculacion/gestionarManual -> BAIT: guarda VINCULADO / NO VINCULADO a mano (JSON)
  */
+require_once __DIR__ . '/../Core/VinculacionApi.php';
+require_once __DIR__ . '/../Core/FiltroEstatus.php';
 require_once __DIR__ . '/../Core/SimpleSpreadsheetReader.php';
 
 class VinculacionController extends Controller
@@ -25,16 +35,23 @@ class VinculacionController extends Controller
     public function index()
     {
         $tab = $_GET['tab'] ?? 'pendientes';
-        if (!in_array($tab, ['pendientes', 'gestionadas', 'cargar'], true)) {
+        if (!in_array($tab, ['pendientes', 'no_vinculado', 'vinculado', 'cargar'], true)) {
             $tab = 'pendientes';
         }
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        // ENCARGADO_01 solo consulta las PENDIENTES: no ve otras pestañas, no consulta la API ni carga archivos
+        $soloPendientes = $this->esEncargadoUno();
+        if ($soloPendientes) {
+            $tab = 'pendientes';
+        } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tab = 'cargar';   // subir / confirmar el archivo se ve en "Cargar archivo"
         }
 
-        $data = ['vistaActual' => 'pospago-vinculacion', 'errores' => [], 'exito' => null, 'preview' => null, 'tab' => $tab];
+        $data = ['vistaActual' => 'pospago-vinculacion', 'errores' => [], 'exito' => null, 'preview' => null, 'tab' => $tab,
+                 'soloPendientes' => $soloPendientes];
+        $data['apiConfigurada'] = (new VinculacionApi())->configurada();
+        $data['esAdmin'] = ($_SESSION['rol'] ?? '') === 'ADMIN';
 
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$soloPendientes) {
             $accion = $_POST['accion'] ?? '';
             if ($accion === 'previsualizar') {
                 $r = $this->previsualizar();
@@ -54,7 +71,8 @@ class VinculacionController extends Controller
         }
 
         $data['contPendientes']  = $this->vinculacionModel->contar('pendientes');
-        $data['contGestionadas'] = $this->vinculacionModel->contar('gestionadas');
+        $data['contNoVinculado'] = $this->vinculacionModel->contar('no_vinculado');
+        $data['contVinculado']   = $this->vinculacionModel->contar('vinculado');
         $data['buscar'] = trim($_GET['buscar'] ?? '');
         if ($tab !== 'cargar') {
             $porPag  = 15;
@@ -69,24 +87,124 @@ class VinculacionController extends Controller
         $this->view('pospago/vinculacion', $data);
     }
 
+    // =========================================================
+    // Consulta por API
+    // =========================================================
+
+    /** GET vinculacion/porConsultar: trámites pendientes y NO VINCULADO a revisar en la API. */
+    public function porConsultar()
+    {
+        $this->json(function () {
+            $api = new VinculacionApi();
+            if (!$api->configurada()) {
+                return [422, ['ok' => false, 'error' => 'La API no está configurada (app/config.php → VINCULACION_API: URL y API key).']];
+            }
+            $ids = array_map(function ($r) { return (int) $r['id']; }, $this->vinculacionModel->porConsultarApi());
+            return [200, ['ok' => true, 'ids' => $ids]];
+        });
+    }
+
+    /** POST vinculacion/consultarApi (id): consulta la línea en la API y guarda VINCULADO / NO VINCULADO. */
+    public function consultarApi()
+    {
+        $this->json(function () {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                return [405, ['ok' => false, 'error' => 'Método no permitido.']];
+            }
+            $sol = $this->vinculacionModel->elegibleApi((int) ($_POST['id'] ?? 0));
+            if (!$sol) {
+                return [404, ['ok' => false, 'error' => 'El trámite no existe, es BAIT (se vincula manual) o no pasó la Gestión de estatus.']];
+            }
+            $r = (new VinculacionApi())->consultar($sol['numero_asignado']);
+            $base = ['id' => (int) $sol['id'], 'folio' => sprintf('POS-%06d', $sol['id']), 'linea' => $sol['numero_asignado'],
+                     'cliente' => $sol['nombre_completo'], 'detalle' => $r['detalle']];
+            if ($r['estado'] === VinculacionApi::ERROR) {
+                return [200, $base + ['ok' => false, 'estado' => 'ERROR', 'cambio' => false]];
+            }
+            $cambio = ($sol['gestion_vinculacion'] ?? null) !== $r['estado'];
+            if ($cambio) {
+                $uid = (int) ($_SESSION['usuario_id'] ?? 0);
+                $nombre = trim((string) ($_SESSION['nombre'] ?? ''));
+                if (!$this->solicitudModel->actualizarVinculacion($sol['id'], $r['estado'], $uid, $nombre, 'API')) {
+                    return [200, $base + ['ok' => false, 'estado' => 'ERROR', 'cambio' => false, 'detalle' => 'No se pudo guardar el resultado.']];
+                }
+            }
+            return [200, $base + ['ok' => true, 'estado' => $r['estado'], 'cambio' => $cambio]];
+        });
+    }
+
+    /**
+     * POST vinculacion/gestionarManual (id, valor): BAIT no se consulta en la API; se marca a mano
+     * VINCULADO / NO VINCULADO. Queda en el historial con archivo = 'MANUAL'.
+     */
+    public function gestionarManual()
+    {
+        $this->json(function () {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                return [405, ['ok' => false, 'error' => 'Método no permitido.']];
+            }
+            $valor = (string) ($_POST['valor'] ?? '');
+            if (!in_array($valor, ['VINCULADO', 'NO VINCULADO'], true)) {
+                return [422, ['ok' => false, 'error' => 'Elige VINCULADO o NO VINCULADO.']];
+            }
+            $sol = $this->vinculacionModel->elegibleManual((int) ($_POST['id'] ?? 0));
+            if (!$sol) {
+                return [404, ['ok' => false, 'error' => 'El trámite no existe, no es BAIT o no pasó la Gestión de estatus.']];
+            }
+            if (($sol['gestion_vinculacion'] ?? null) === $valor) {
+                return [200, ['ok' => true, 'cambio' => false, 'estado' => $valor]];
+            }
+            $uid = (int) ($_SESSION['usuario_id'] ?? 0);
+            $nombre = trim((string) ($_SESSION['nombre'] ?? ''));
+            if (!$this->solicitudModel->actualizarVinculacion($sol['id'], $valor, $uid, $nombre, 'MANUAL')) {
+                return [500, ['ok' => false, 'error' => 'No se pudo guardar la vinculación.']];
+            }
+            return [200, ['ok' => true, 'cambio' => true, 'estado' => $valor]];
+        });
+    }
+
+    /** Respuesta JSON limpia. $fn devuelve [codigo_http, datos]. */
+    private function json(callable $fn)
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        ini_set('display_errors', '0');
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        try {
+            list($codigo, $datos) = $this->esEncargadoUno()
+                ? [403, ['ok' => false, 'error' => 'Tu usuario solo puede consultar las pendientes.']]
+                : $fn();
+        } catch (Throwable $e) {
+            error_log('VinculacionController: ' . $e->getMessage());
+            $codigo = 500;
+            $datos = ['ok' => false, 'error' => 'Error del servidor: ' . $e->getMessage()];
+        }
+        http_response_code($codigo);
+        echo json_encode($datos, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     private function norm($v)
     {
         $v = mb_strtolower(trim((string) $v), 'UTF-8');
         return strtr($v, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n']);
     }
 
-    /** VINCULADA / DESVINCULADO / null */
+    /** VINCULADO / NO VINCULADO / null. Acepta también VINCULADA y DESVINCULADO. */
     private function normalizarEstatus($v)
     {
-        $n = strtoupper($this->norm($v));
+        $n = preg_replace('/[\s_]+/', ' ', strtoupper($this->norm($v)));
         if ($n === '') {
             return null;
         }
-        if (strpos($n, 'DESVINCUL') !== false) {
-            return 'DESVINCULADO';
+        if (strpos($n, 'DESVINCUL') !== false || preg_match('/^NO\s*VINCUL/', $n)) {
+            return 'NO VINCULADO';
         }
         if (strpos($n, 'VINCUL') !== false) {
-            return 'VINCULADA';
+            return 'VINCULADO';
         }
         return null;
     }
@@ -133,7 +251,7 @@ class VinculacionController extends Controller
         if ($cLinea !== null || $cEst !== null) {
             $inicio = 1;
             if ($cLinea === null || $cEst === null) {
-                return ['error' => 'No encontré las columnas "Línea" (número) y "Estatus" (VINCULADA / DESVINCULADO) en el encabezado.', 'preview' => null];
+                return ['error' => 'No encontré las columnas "Línea" (número) y "Estatus" (VINCULADO / NO VINCULADO) en el encabezado.', 'preview' => null];
             }
         } else {
             $cLinea = 0; $cEst = 1;   // sin encabezado: A = línea, B = estatus
@@ -158,7 +276,7 @@ class VinculacionController extends Controller
             if ($linea === null) {
                 $r['estado'] = 'ERROR'; $r['mensaje'] = 'Número de línea inválido (deben ser 10 dígitos).';
             } elseif ($est === null) {
-                $r['estado'] = 'ERROR'; $r['mensaje'] = 'Estatus inválido: debe decir VINCULADA o DESVINCULADO.';
+                $r['estado'] = 'ERROR'; $r['mensaje'] = 'Estatus inválido: debe decir VINCULADO o NO VINCULADO.';
             } else {
                 $coinc = $this->vinculacionModel->porLinea($linea);
                 if (count($coinc) === 0) {
@@ -172,15 +290,16 @@ class VinculacionController extends Controller
                     $r['cliente'] = $sol['nombre_completo'];
                     if ($sol['estado'] !== 'REALIZADA') {
                         $r['estado'] = 'ERROR'; $r['mensaje'] = 'La solicitud aún no está Realizada.';
-                    } elseif (empty($sol['fecha_pago_movistar'])) {
-                        $r['estado'] = 'ERROR'; $r['mensaje'] = 'Aún no está gestionada por Movistar (sin fecha de pago).';
-                    } elseif (($sol['vinculacion'] ?? null) === $est) {
+                    } elseif (!FiltroEstatus::pasa($sol['compania_original'] ?? 'MOVISTAR', $sol['estatus_actual'] ?? '', $sol['estatus_pago'] ?? '')) {
+                        $r['estado'] = 'ERROR';
+                        $r['mensaje'] = 'Aún no pasa la Gestión de estatus (requiere ' . FiltroEstatus::regla($sol['compania_original'] ?? 'MOVISTAR') . ').';
+                    } elseif (($sol['gestion_vinculacion'] ?? null) === $est) {
                         $r['estado'] = 'AVISO'; $r['mensaje'] = 'Ya estaba ' . $est . '; sin cambios.';
                     } else {
                         $r['importar'] = true;
-                        if (!empty($sol['vinculacion'])) {
+                        if (!empty($sol['gestion_vinculacion'])) {
                             $r['estado'] = 'AVISO';
-                            $r['mensaje'] = 'Cambiará de ' . $sol['vinculacion'] . ' a ' . $est . '.';
+                            $r['mensaje'] = 'Cambiará de ' . $sol['gestion_vinculacion'] . ' a ' . $est . '.';
                         }
                     }
                 }

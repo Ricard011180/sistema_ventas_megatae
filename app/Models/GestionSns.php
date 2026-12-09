@@ -1,7 +1,8 @@
 <?php
+require_once __DIR__ . '/../Core/FiltroEstatus.php';
 /**
  * Modelo GestionSns: gestión de la compañía telefónica (SNS) de las solicitudes de
- * Pospago que ya tienen fecha_pago_movistar.
+ * Pospago que pasaron Movistar (ACTIVO + CORRIENTE) y vinculación (VINCULADO).
  */
 class GestionSns
 {
@@ -19,10 +20,10 @@ class GestionSns
     {
         list($where, $params) = $this->filtro($f);
         // Primero las que faltan por gestionar y, entre ellas, las de pago más antiguo
-        $this->db->query("SELECT id, nombre_completo, telefono_contacto, numero_asignado, plan_nombre,
-                                 asesor_nombre, fecha_pago_movistar, compania_telefonica_sns, gestion_sns_usuario, gestion_sns_fecha
+        $this->db->query("SELECT id, compania_original, nombre_completo, telefono_contacto, numero_asignado, plan_nombre,
+                                 asesor_nombre, gestion_fecha_vinculacion, compania_telefonica_sns, gestion_sns_usuario, gestion_sns_fecha
                           FROM solicitudes_pospago $where
-                          ORDER BY (compania_telefonica_sns IS NULL) DESC, fecha_pago_movistar ASC, id ASC
+                          ORDER BY (compania_telefonica_sns IS NULL) DESC, gestion_fecha_vinculacion ASC, id ASC
                           LIMIT " . (int) $limit . " OFFSET " . (int) $offset);
         foreach ($params as $k => $v) {
             $this->db->bind($k, $v);
@@ -43,8 +44,8 @@ class GestionSns
 
     private function filtro(array $f)
     {
-        // Flujo: Realizada -> Movistar -> Vinculación -> SNS
-        $cond   = ["estado = 'REALIZADA'", 'fecha_pago_movistar IS NOT NULL', 'vinculacion IS NOT NULL'];
+        // Flujo: Realizada -> Movistar (ACTIVO + CORRIENTE) -> Vinculación (VINCULADO) -> SNS
+        $cond   = ["estado = 'REALIZADA' AND " . FiltroEstatus::SQL . " AND gestion_vinculacion = 'VINCULADO'"];
         $params = [];
 
         $b = trim($f['buscar'] ?? '');
@@ -68,21 +69,21 @@ class GestionSns
         return ['WHERE ' . implode(' AND ', $cond), $params];
     }
 
-    /** Solicitud elegible (con fecha de pago de Movistar). */
+    /** Solicitud elegible (pasó Movistar y vinculación). */
     public function getElegible($id)
     {
         $this->db->query("SELECT id, compania_telefonica_sns, gestion_llamada FROM solicitudes_pospago
-                          WHERE id = :id AND estado = 'REALIZADA' AND fecha_pago_movistar IS NOT NULL AND vinculacion IS NOT NULL");
+                          WHERE id = :id AND estado = 'REALIZADA' AND " . FiltroEstatus::SQL . " AND gestion_vinculacion = 'VINCULADO'");
         $this->db->bind(':id', (int) $id);
         return $this->db->single();
     }
 
-    /** Guarda la gestión actual y deja registro en el historial. Devuelve gestion_fecha o false. */
+    /** Guarda la gestión actual y deja registro en el historial. Devuelve gestion_sns_fecha o false. */
     public function guardar($id, $gestion, $usuarioId, $usuarioNombre)
     {
         $this->db->query("UPDATE solicitudes_pospago
                           SET compania_telefonica_sns = :g, gestion_sns_usuario = :u, gestion_sns_fecha = NOW()
-                          WHERE id = :id AND estado = 'REALIZADA' AND fecha_pago_movistar IS NOT NULL AND vinculacion IS NOT NULL
+                          WHERE id = :id AND estado = 'REALIZADA' AND " . FiltroEstatus::SQL . " AND gestion_vinculacion = 'VINCULADO'
                             AND gestion_llamada IS NULL");   // si ya se llamó, la compañía no cambia
         $this->db->bind(':g', $gestion);
         $this->db->bind(':u', $usuarioNombre);

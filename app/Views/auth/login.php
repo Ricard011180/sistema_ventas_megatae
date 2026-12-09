@@ -6,8 +6,12 @@
 <title><?= SITENAME ?> - Iniciar sesión</title>
 <link rel="icon" type="image/svg+xml" href="<?= URLROOT ?>/assets/img/logo.png">
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="<?= URLROOT ?>/assets/css/app.css?v=<?= @filemtime(__DIR__ . '/../../../assets/css/app.css') ?>">
 </head>
-<body class="bg-slate-900 min-h-screen flex items-center justify-center px-4">
+<body class="sv-login bg-slate-900 min-h-screen flex items-center justify-center px-4">
 
   <div class="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8">
     <div class="text-center mb-6">

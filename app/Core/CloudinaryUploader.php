@@ -17,15 +17,15 @@ class CloudinaryUploader
 
     public function __construct()
     {
-        $archivo = __DIR__ . '/../config_cloudinary.php';
-        if (!file_exists($archivo)) {
-            throw new RuntimeException('Falta app/config_cloudinary.php');
+        // Credenciales en app/config.php: define('CLOUDINARY', [...])
+        if (!defined('CLOUDINARY') || !is_array(CLOUDINARY)) {
+            throw new RuntimeException('Falta la configuración de Cloudinary (CLOUDINARY) en app/config.php');
         }
-        $cfg = require $archivo;
+        $cfg = CLOUDINARY;
 
         foreach (['cloud_name', 'api_key', 'api_secret'] as $k) {
             if (empty($cfg[$k]) || strpos($cfg[$k], 'TU_') === 0) {
-                throw new RuntimeException('Configura tus credenciales en app/config_cloudinary.php');
+                throw new RuntimeException('Configura tus credenciales de Cloudinary en app/config.php');
             }
         }
 

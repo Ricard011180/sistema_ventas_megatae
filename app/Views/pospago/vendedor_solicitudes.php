@@ -64,6 +64,7 @@
       <tr>
         <th class="px-4 py-3">ID solicitud</th>
         <th class="px-4 py-3">Número asignado</th>
+        <th class="px-4 py-3">Compañía</th>
         <th class="px-4 py-3">Cliente</th>
         <th class="px-4 py-3">Plan</th>
         <th class="px-4 py-3">Fecha de creación</th>
@@ -77,6 +78,7 @@
         <tr class="hover:bg-slate-50">
           <td class="px-4 py-3 font-medium text-slate-800"><?= sprintf('POS-%06d', $s['id']) ?></td>
           <td class="px-4 py-3 font-mono text-slate-700"><?= $s['numero_asignado'] ? htmlspecialchars($s['numero_asignado']) : '<span class="font-sans text-slate-400">—</span>' ?></td>
+          <td class="px-4 py-3"><?= badgeCompania($s['compania_original'] ?? null) ?></td>
           <td class="px-4 py-3 text-slate-700"><?= htmlspecialchars($s['nombre_completo']) ?></td>
           <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($s['plan_nombre']) ?>
             <span class="text-xs text-slate-400">· <?= $s['tipo_tramite'] === 'PORTABILIDAD' ? 'Portabilidad' : 'Prepago' ?></span></td>
@@ -93,7 +95,7 @@
         </tr>
       <?php endforeach; ?>
       <?php if (empty($solicitudes)): ?>
-        <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">No tienes solicitudes en esta pestaña.</td></tr>
+        <tr><td colspan="9" class="px-4 py-6 text-center text-slate-400">No tienes solicitudes en esta pestaña.</td></tr>
       <?php endif; ?>
     </tbody>
   </table>

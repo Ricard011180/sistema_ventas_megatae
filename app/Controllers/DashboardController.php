@@ -37,9 +37,26 @@ class DashboardController extends Controller
         if ($desde !== '' && $hasta !== '' && $desde > $hasta) {
             list($desde, $hasta) = [$hasta, $desde];
         }
+        // Filtro por vendedor (asesor_id): la lista sale de los vendedores con trámites en el periodo
+        $filas = $this->solicitudPospagoModel->resumenPorVendedor($desde, $hasta);
+        $vendedores = [];
+        foreach ($filas as $r) {
+            $vendedores[(string) $r['asesor_id']] = $r['asesor_nombre'];
+        }
+        asort($vendedores, SORT_NATURAL | SORT_FLAG_CASE);
+        $vendedor = trim((string) ($_GET['vendedor'] ?? ''));
+        if (!isset($vendedores[$vendedor])) {
+            $vendedor = '';   // sin trámites en el periodo elegido: se muestran todos
+        }
+        if ($vendedor !== '') {
+            $filas = array_values(array_filter($filas, function ($r) use ($vendedor) {
+                return (string) $r['asesor_id'] === $vendedor;
+            }));
+        }
         return [
-            'pospagoFilas'   => $this->solicitudPospagoModel->resumenPorVendedor($desde, $hasta),
-            'pospagoFiltros' => ['desde' => $desde, 'hasta' => $hasta],
+            'pospagoFilas'      => $filas,
+            'pospagoVendedores' => $vendedores,
+            'pospagoFiltros'    => ['desde' => $desde, 'hasta' => $hasta, 'vendedor' => $vendedor],
         ];
     }
 
@@ -57,9 +74,23 @@ class DashboardController extends Controller
         if ($desde !== '' && $hasta !== '' && $desde > $hasta) {
             list($desde, $hasta) = [$hasta, $desde];
         }
+        // Filtro por vendedor (nombre del asesor): la lista sale de los vendedores con ventas en el periodo
+        $filas = $this->model('ReportePospago')->esimPorVendedor($desde, $hasta);
+        $vendedores = array_column($filas, 'asesor');
+        natcasesort($vendedores);
+        $vendedor = trim((string) ($_GET['e_vendedor'] ?? ''));
+        if (!in_array($vendedor, $vendedores, true)) {
+            $vendedor = '';   // sin ventas en el periodo elegido: se muestran todos
+        }
+        if ($vendedor !== '') {
+            $filas = array_values(array_filter($filas, function ($r) use ($vendedor) {
+                return (string) $r['asesor'] === $vendedor;
+            }));
+        }
         return [
-            'esimFilas'   => $this->model('ReportePospago')->esimPorVendedor($desde, $hasta),
-            'esimFiltros' => ['desde' => $desde, 'hasta' => $hasta],
+            'esimFilas'      => $filas,
+            'esimVendedores' => array_values($vendedores),
+            'esimFiltros'    => ['desde' => $desde, 'hasta' => $hasta, 'vendedor' => $vendedor],
         ];
     }
 

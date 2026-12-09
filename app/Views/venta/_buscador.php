@@ -6,7 +6,7 @@
       <circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4.35-4.35" stroke-linecap="round"></path>
     </svg>
     <input type="text" id="buscadorVentas" autocomplete="off" inputmode="numeric"
-           placeholder="Buscar ICC o DN (mín. 3 dígitos): estatus de mi venta, si está en stock o si no existe"
+           placeholder="Buscar ICC o DN"
            class="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-9 py-2.5 text-sm
                   focus:outline-none focus:ring-2 focus:ring-indigo-500">
     <button type="button" id="limpiarBuscadorVentas" aria-label="Limpiar"

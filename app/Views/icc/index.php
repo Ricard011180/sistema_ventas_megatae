@@ -26,7 +26,7 @@
   <form method="POST" action="<?= url('icc/index') ?>" enctype="multipart/form-data" class="space-y-4" id="formIcc">
     <input type="hidden" name="accion" value="previsualizar">
     <div>
-      <label class="block text-sm font-medium text-slate-700 mb-1">Archivo (.xlsx o .csv)</label>
+      <label class="block text-sm font-medium text-slate-700 mb-5">Archivo (.xlsx o .csv)</label>
       <input type="file" name="archivo" required accept=".xlsx,.csv"
              class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-sm file:font-medium hover:file:bg-indigo-100">
     </div>
@@ -119,12 +119,13 @@
       <thead class="bg-slate-800 text-slate-200 text-left">
         <tr>
           <th class="px-4 py-3">ID</th>
+          <th class="px-4 py-3">Número asignado</th>
+          <th class="px-4 py-3">Compañía</th>
           <th class="px-4 py-3">Fecha</th>
           <th class="px-4 py-3">Cliente</th>
           <th class="px-4 py-3">Asesor</th>
           <th class="px-4 py-3">Tipo SIM</th>
           <th class="px-4 py-3">Plan</th>
-          <th class="px-4 py-3">Línea</th>
           <th class="px-4 py-3">Estado</th>
         </tr>
       </thead>
@@ -132,17 +133,18 @@
         <?php foreach ($filas as $r): ?>
           <tr class="hover:bg-slate-50" data-id="<?= (int) $r['id'] ?>">
             <td class="px-4 py-3 font-medium text-slate-800"><a class="text-indigo-600 hover:underline" href="<?= url('pospago/detalle/' . (int) $r['id']) ?>"><?= sprintf('POS-%06d', $r['id']) ?></a></td>
+            <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['numero_asignado'] ?? '—') ?></td>
+            <td class="px-4 py-3"><?= badgeCompania($r['compania_original'] ?? null) ?></td>
             <td class="px-4 py-3 text-slate-500"><?= htmlspecialchars(date('d/m/Y', strtotime($r['fecha_creacion']))) ?></td>
             <td class="px-4 py-3 text-slate-700"><?= htmlspecialchars($r['nombre_completo']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['asesor_nombre']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($etSim[$r['tipo_sim']] ?? $r['tipo_sim']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['plan_nombre']) ?></td>
-            <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['numero_asignado'] ?? '—') ?></td>
             <td class="px-4 py-3 text-slate-600"><?= $r['estado'] === 'REALIZADA' ? 'Realizada' : 'Revisión' ?></td>
           </tr>
         <?php endforeach; ?>
         <?php if (empty($filas)): ?>
-          <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">Todas las solicitudes ya tienen ICC.</td></tr>
+          <tr><td colspan="9" class="px-4 py-6 text-center text-slate-400">Todas las solicitudes ya tienen ICC.</td></tr>
         <?php endif; ?>
       </tbody>
     </table>

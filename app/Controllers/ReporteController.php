@@ -155,8 +155,8 @@ class ReporteController extends Controller
         $et = $this->etiquetasPospago();
         $cols = ['ID', 'Fecha', 'Estado', 'Motivo de rechazo', 'Vendedor', 'Cliente', 'CURP', 'Correo', 'Teléfono',
                  'Trámite', 'Tipo de SIM', 'ICC', 'Plan', 'Precio', 'Comisión', 'Número a portar', 'Número asignado',
-                 'No. orden', 'Realizada por', 'Fecha realizada', 'Fecha rechazo', 'Fecha pago Movistar', 'Vinculación',
-                 'Compañía SNS', 'Gestión de llamada', 'Exitosa'];
+                 'No. orden', 'Realizada por', 'Fecha realizada', 'Fecha rechazo', 'Estatus actual (Movistar)', 'Estatus pago (Movistar)',
+                 'Vinculación', 'Compañía SNS', 'Gestión de llamada', 'Fecha gestión llamada (pago)', 'Exitosa'];
         $d = [array_map(function ($c) use ($T, $E) { return $T($c, $E); }, $cols)];
         foreach ($detalle as $f) {
             $exitosa = $f['estado'] === 'REALIZADA' && $f['compania_telefonica_sns'] === 'MOVISTAR'
@@ -172,9 +172,10 @@ class ReporteController extends Controller
                 $T($f['plan_nombre'], SimpleXlsxWriter::ESTILO_AZUL),
                 $N($f['plan_precio']), $N($f['plan_comision'], SimpleXlsxWriter::ESTILO_NUMERO_VERDE),
                 $T($f['numero_a_portar'] ?? ''), $T($f['numero_asignado'] ?? ''), $T($f['numero_orden'] ?? ''),
-                $T($f['realizada_por'] ?? ''), $T($f['fecha_realizada'] ?? ''), $T($f['fecha_rechazo'] ?? ''),
-                $T($f['fecha_pago_movistar'] ?? ''), $T($f['vinculacion'] ?? ''),
+                $T($f['usuario_realizada'] ?? ''), $T($f['fecha_realizada'] ?? ''), $T($f['fecha_rechazo'] ?? ''),
+                $T($f['estatus_actual'] ?? ''), $T($f['estatus_pago'] ?? ''), $T($f['gestion_vinculacion'] ?? ''),
                 $T($f['compania_telefonica_sns'] ?? ''), $T($et['llamada'][$f['gestion_llamada']] ?? ''),
+                $T($f['fecha_gestion_llamada_pago'] ?? ''),
                 $T($exitosa ? 'SI' : 'NO'),
             ];
         }

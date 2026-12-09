@@ -13,7 +13,7 @@
 <div class="flex items-center justify-between mb-6 gap-4 flex-wrap">
   <div>
     <h2 class="text-2xl font-bold text-slate-800">Pospago · Gestión SNS</h2>
-    <p class="text-sm text-slate-500 mt-1" id="totalTxt"><?= (int) $total ?> solicitud(es) Realizadas, gestionadas por Movistar y con vinculación.</p>
+    <p class="text-sm text-slate-500 mt-1" id="totalTxt"><?= (int) $total ?> solicitud(es) pendientes.</p>
   </div>
 
   <form id="formFiltros" method="GET" action="<?= url('sns/index') ?>" class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
@@ -26,8 +26,8 @@
       <span class="inline-flex items-center rounded-lg bg-yellow-100 text-yellow-800 text-sm font-medium px-3 py-2">Solo pendientes</span>
     <?php else: ?>
     <select name="gestion" class="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-      <option value="">Todas las compañías</option>
-      <option value="SIN" <?= $filtros['gestion'] === 'SIN' ? 'selected' : '' ?>>Sin compañía</option>
+      <option value="">Todos</option>
+      <option value="SIN" <?= $filtros['gestion'] === 'SIN' ? 'selected' : '' ?>>SIN COMPAÑIA</option>
       <?php foreach ($companias as $c): ?>
         <option value="<?= htmlspecialchars($c) ?>" <?= $filtros['gestion'] === $c ? 'selected' : '' ?>><?= htmlspecialchars($c) ?></option>
       <?php endforeach; ?>
@@ -45,13 +45,13 @@
       <thead class="bg-slate-800 text-slate-200 text-left">
         <tr>
           <th class="px-4 py-3">ID</th>
-          <th class="px-4 py-3">Cliente</th>
-          <th class="px-4 py-3">Teléfono de contacto</th>
           <th class="px-4 py-3">Número asignado</th>
+          <th class="px-4 py-3">Compañía trámite</th>
+          <th class="px-4 py-3">Cliente</th>
           <th class="px-4 py-3">Plan</th>
           <th class="px-4 py-3">Asesor</th>
-          <th class="px-4 py-3">Fecha pago Movistar</th>
-          <th class="px-4 py-3">Compañía (SNS)</th>
+          <th class="px-4 py-3">Vinculado</th>
+          <th class="px-4 py-3">Compañía</th>
           <th class="px-4 py-3">Gestionó</th>
           <th class="px-4 py-3">Fecha gestión</th>
         </tr>
@@ -60,12 +60,12 @@
         <?php foreach ($filas as $r): $g = $r['compania_telefonica_sns'] ?? ''; ?>
           <tr class="hover:bg-slate-50" data-id="<?= (int) $r['id'] ?>">
             <td class="px-4 py-3 font-medium text-slate-800"><?= sprintf('POS-%06d', $r['id']) ?></td>
-            <td class="px-4 py-3 text-slate-700"><?= htmlspecialchars($r['nombre_completo']) ?></td>
-            <td class="px-4 py-3 text-slate-700"><?= htmlspecialchars($r['telefono_contacto']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['numero_asignado'] ?? '—') ?></td>
+            <td class="px-4 py-3"><?= badgeCompania($r['compania_original'] ?? null) ?></td>
+            <td class="px-4 py-3 text-slate-700"><?= htmlspecialchars($r['nombre_completo']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['plan_nombre']) ?></td>
             <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($r['asesor_nombre']) ?></td>
-            <td class="px-4 py-3 text-slate-500"><?= htmlspecialchars(date('d/m/Y', strtotime($r['fecha_pago_movistar']))) ?></td>
+            <td class="px-4 py-3 text-slate-500"><?= !empty($r['gestion_fecha_vinculacion']) ? htmlspecialchars(date('d/m/Y', strtotime($r['gestion_fecha_vinculacion']))) : '—' ?></td>
             <td class="px-4 py-3">
               <select class="sel-gestion rounded-lg border px-2 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500
                              <?= $colorGestion[$g] ?? 'border-slate-300 bg-white text-slate-600' ?>"
@@ -81,7 +81,7 @@
           </tr>
         <?php endforeach; ?>
         <?php if (empty($filas)): ?>
-          <tr><td colspan="10" class="px-4 py-6 text-center text-slate-400">No hay solicitudes listas para SNS (deben estar Realizadas, gestionadas por Movistar y con vinculación).</td></tr>
+          <tr><td colspan="11" class="px-4 py-6 text-center text-slate-400">No hay solicitudes listas para SNS.</td></tr>
         <?php endif; ?>
       </tbody>
     </table>

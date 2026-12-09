@@ -6,7 +6,6 @@
   $opcionesCarga['icc']         = ['icc/index', 'ICC'];
 ?>
 <div class="mb-5">
-  <label class="block text-sm font-medium text-slate-700 mb-2">Carga de archivo · ¿Qué deseas gestionar?</label>
   <div class="inline-flex flex-wrap gap-2">
     <?php foreach ($opcionesCarga as $k => $o): $act = ($k === $tipoCarga); ?>
       <a href="<?= url($o[0]) ?>"

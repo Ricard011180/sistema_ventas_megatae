@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../Core/FiltroEstatus.php';
 /**
  * Modelo SolicitudPospago (tabla solicitudes_pospago).
  */
@@ -45,7 +46,7 @@ class SolicitudPospago
             'correo', 'telefono_contacto',
             'ine_calle', 'ine_numero', 'ine_mz', 'ine_lt', 'ine_colonia', 'ine_municipio',
             'ine_estado', 'ine_cp', 'ine_ocr',
-            'tipo_sim', 'modelo_equipo',
+            'compania_original', 'tipo_sim', 'modelo_equipo', 'imei',
             'entrega_calle', 'entrega_numero', 'entrega_mz', 'entrega_lt',
             'entrega_colonia', 'entrega_municipio', 'entrega_estado', 'entrega_cp',
             'entrega_entre_calle1', 'entrega_entre_calle2', 'entrega_referencias',
@@ -91,7 +92,7 @@ class SolicitudPospago
     public function getLista(array $filtros, $limit = 10, $offset = 0)
     {
         list($where, $params) = $this->filtro($filtros);
-        $this->db->query("SELECT id, fecha_creacion, nombre_completo, asesor_nombre, estado,
+        $this->db->query("SELECT id, compania_original, fecha_creacion, nombre_completo, asesor_nombre, estado,
                                  comprobante_estado, tipo_tramite, plan_nombre, tipo_sim,
                                  motivo_rechazo, fecha_reproceso,
                                  numero_asignado
@@ -179,21 +180,21 @@ class SolicitudPospago
         // primero para comparar contra los valores anteriores.
         $this->db->query("UPDATE solicitudes_pospago
                           SET movistar_actualizado = IF(
-                                  NOT (comentarios_movistar <=> :coment2 AND fecha_pago_movistar <=> :fpago2),
+                                  NOT (estatus_actual <=> :eact2 AND estatus_pago <=> :epago2),
                                   NOW(), movistar_actualizado),
                               icc = :icc, numero_orden = :orden,
                               numero_asignado = :asignado,
-                              comentarios_movistar = :coment,
-                              fecha_pago_movistar = :fpago
+                              estatus_actual = :eact,
+                              estatus_pago = :epago
                           WHERE id = :id");
         $nul = function ($v) { return ($v === '' || $v === null) ? null : $v; };
         $this->db->bind(':icc', $nul($d['icc']));
         $this->db->bind(':orden', $nul($d['numero_orden']));
         $this->db->bind(':asignado', $nul($d['numero_asignado']));
-        $this->db->bind(':coment', $nul($d['comentarios_movistar']));
-        $this->db->bind(':fpago', $nul($d['fecha_pago_movistar']));
-        $this->db->bind(':coment2', $nul($d['comentarios_movistar']));
-        $this->db->bind(':fpago2', $nul($d['fecha_pago_movistar']));
+        $this->db->bind(':eact', $nul($d['estatus_actual']));
+        $this->db->bind(':epago', $nul($d['estatus_pago']));
+        $this->db->bind(':eact2', $nul($d['estatus_actual']));
+        $this->db->bind(':epago2', $nul($d['estatus_pago']));
         $this->db->bind(':id', $id);
         return $this->db->execute();
     }
@@ -202,7 +203,7 @@ class SolicitudPospago
     public function marcarRealizada($id, $usuarioNombre)
     {
         $this->db->query("UPDATE solicitudes_pospago
-                          SET estado = 'REALIZADA', realizada_por = :u, fecha_realizada = NOW()
+                          SET estado = 'REALIZADA', usuario_realizada = :u, fecha_realizada = NOW()
                           WHERE id = :id AND estado = 'REVISION'");
         $this->db->bind(':u', $usuarioNombre);
         $this->db->bind(':id', $id);
@@ -230,7 +231,7 @@ class SolicitudPospago
     {
         $this->db->query("UPDATE solicitudes_pospago
                           SET estado = 'RECHAZADA', motivo_rechazo = :m, comentario_rechazo = :c,
-                              rechazada_por = :u, fecha_rechazo = NOW()
+                              usuario_rechazada = :u, fecha_rechazo = NOW()
                           WHERE id = :id AND estado = 'REVISION'");
         $this->db->bind(':m', $motivo);
         $this->db->bind(':c', $comentario);
@@ -272,22 +273,27 @@ class SolicitudPospago
     /** Solicitudes cuyo numero_asignado coincide con la línea (puede haber más de una). */
     public function getPorNumeroAsignado($linea)
     {
-        $this->db->query("SELECT id, nombre_completo, fecha_pago_movistar, comentarios_movistar, vinculacion, icc
+        $this->db->query("SELECT id, compania_original, nombre_completo, estatus_actual, estatus_pago, gestion_vinculacion, icc
                           FROM solicitudes_pospago WHERE numero_asignado = :n");
         $this->db->bind(':n', $linea);
         return $this->db->resultSet();
     }
 
-    /** Si $comentario es null/'' se conserva el comentario existente. */
-    public function actualizarMovistar($id, $fechaPago, $comentario)
+    /**
+     * Gestión de estatus: guarda el estatus actual y el estatus de pago (ver FiltroEstatus).
+     * $estatusPago = null: no se toca el estatus de pago (BAIT solo maneja estatus actual).
+     */
+    public function actualizarMovistar($id, $estatusActual, $estatusPago)
     {
         $this->db->query("UPDATE solicitudes_pospago
-                          SET fecha_pago_movistar = :f,
-                              comentarios_movistar = COALESCE(:c, comentarios_movistar),
+                          SET estatus_actual = :ea,
+                              " . ($estatusPago === null ? '' : 'estatus_pago = :ep,') . "
                               movistar_actualizado = NOW()
                           WHERE id = :id AND estado = 'REALIZADA'");   // solo se gestiona lo Realizado
-        $this->db->bind(':f', $fechaPago);
-        $this->db->bind(':c', ($comentario === '' ? null : $comentario));
+        $this->db->bind(':ea', ($estatusActual === '' ? null : $estatusActual));
+        if ($estatusPago !== null) {
+            $this->db->bind(':ep', ($estatusPago === '' ? null : $estatusPago));
+        }
         $this->db->bind(':id', $id);
         return $this->db->execute() && $this->db->rowCount() > 0;
     }
@@ -333,7 +339,7 @@ class SolicitudPospago
     public function getSinIcc($buscar, $limit, $offset)
     {
         list($where, $params) = $this->filtroSinIcc($buscar);
-        $this->db->query("SELECT id, fecha_creacion, nombre_completo, asesor_nombre, tipo_sim, estado,
+        $this->db->query("SELECT id, compania_original, fecha_creacion, nombre_completo, asesor_nombre, tipo_sim, estado,
                                  tipo_tramite, plan_nombre, numero_asignado
                           FROM solicitudes_pospago $where
                           ORDER BY id ASC
@@ -370,9 +376,10 @@ class SolicitudPospago
     public function actualizarVinculacion($id, $valor, $usuarioId, $usuarioNombre, $archivo)
     {
         $this->db->query("UPDATE solicitudes_pospago
-                          SET vinculacion = :v, vinculacion_usuario = :u, vinculacion_fecha = NOW()
-                          WHERE id = :id AND estado = 'REALIZADA' AND fecha_pago_movistar IS NOT NULL");
-        // solo se gestiona lo Realizado y ya gestionado por Movistar
+                          SET gestion_vinculacion = :v, gestion_usuario_vinculacion = :u, gestion_fecha_vinculacion = NOW()
+                          WHERE id = :id AND estado = 'REALIZADA'
+                            AND " . FiltroEstatus::SQL);
+        // solo se gestiona lo Realizado que ya pasó el filtro de Movistar
         $this->db->bind(':v', $valor);
         $this->db->bind(':u', $usuarioNombre);
         $this->db->bind(':id', (int) $id);
@@ -380,7 +387,7 @@ class SolicitudPospago
             return false;
         }
         try {   // el historial es complementario
-            $this->db->query("INSERT INTO gestion_vinculacion_log (solicitud_id, vinculacion, usuario_id, usuario_nombre, archivo)
+            $this->db->query("INSERT INTO gestion_vinculacion_log (solicitud_id, gestion_vinculacion, usuario_id, usuario_nombre, archivo)
                               VALUES (:id, :v, :uid, :u, :a)");
             $this->db->bind(':id', (int) $id);
             $this->db->bind(':v', $valor);
@@ -421,7 +428,7 @@ class SolicitudPospago
     public function getExitosas($asesorId, $desde, $hasta, $buscar, $limit, $offset)
     {
         list($where, $params) = $this->filtroExitosas($asesorId, $desde, $hasta, $buscar);
-        $this->db->query("SELECT id, nombre_completo, plan_nombre, plan_comision, numero_asignado,
+        $this->db->query("SELECT id, compania_original, nombre_completo, plan_nombre, plan_comision, numero_asignado,
                                  fecha_realizada, gestion_llamada
                           FROM solicitudes_pospago $where
                           ORDER BY fecha_realizada DESC, id DESC
@@ -477,5 +484,129 @@ class SolicitudPospago
         $this->db->query("UPDATE solicitudes_pospago SET control_sim_enviado = NULL WHERE id = :id");
         $this->db->bind(':id', (int) $id);
         return $this->db->execute();
+    }
+
+    // ---------------------------------------------------------
+    // Seguimiento del primer pago (recordatorio por WhatsApp)
+    //   Aplica a solicitudes REALIZADAS con número asignado cuando
+    //   ya pasaron DIAS_SEGUIMIENTO días desde fecha_creacion.
+    // ---------------------------------------------------------
+    const DIAS_SEGUIMIENTO = 20;
+
+    /** Condición SQL común: la solicitud ya requiere seguimiento. */
+    private function condSeguimiento()
+    {
+        return "estado = 'REALIZADA'
+                AND numero_asignado IS NOT NULL AND numero_asignado <> ''
+                AND fecha_creacion <= DATE_SUB(CURDATE(), INTERVAL " . (int) self::DIAS_SEGUIMIENTO . " DAY)";
+    }
+
+    /** Solicitudes del asesor cuyo aviso aún no confirma (para el modal obligatorio). */
+    public function seguimientoPorEnterar($asesorId)
+    {
+        $this->db->query("SELECT id, compania_original, nombre_completo, fecha_creacion, numero_asignado
+                          FROM solicitudes_pospago
+                          WHERE asesor_id = :a AND " . $this->condSeguimiento() . "
+                            AND fecha_confirmacion_seguimiento IS NULL AND seguimiento_public_id IS NULL
+                          ORDER BY fecha_creacion ASC, id ASC");
+        $this->db->bind(':a', (int) $asesorId);
+        return $this->db->resultSet();
+    }
+
+    /** El vendedor confirma ("Enterado") los avisos indicados. Devuelve cuántos marcó. */
+    public function marcarSeguimientoEnterado($asesorId, array $ids)
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if (!$ids) {
+            return 0;
+        }
+        $marcas = [];
+        foreach ($ids as $i => $id) {
+            $marcas[] = ':id' . $i;
+        }
+        $this->db->query("UPDATE solicitudes_pospago SET fecha_confirmacion_seguimiento = NOW()
+                          WHERE asesor_id = :a AND id IN (" . implode(',', $marcas) . ")
+                            AND fecha_confirmacion_seguimiento IS NULL AND " . $this->condSeguimiento());
+        $this->db->bind(':a', (int) $asesorId);
+        foreach ($ids as $i => $id) {
+            $this->db->bind(':id' . $i, $id);
+        }
+        $this->db->execute();
+        return $this->db->rowCount();
+    }
+
+    /**
+     * WHERE + parámetros del listado de seguimiento.
+     *   $asesorId     : id del vendedor, o null/0 para TODOS (vista del ADMIN)
+     *   $tab          : pendientes | completados
+     *   $confirmacion : solo en pendientes: '' (todas) | sin_confirmar | confirmado
+     */
+    private function filtroSeguimiento($asesorId, $tab, $buscar, $confirmacion = '')
+    {
+        $cond   = [$this->condSeguimiento()];
+        $params = [];
+        if ((int) $asesorId > 0) {
+            $cond[] = 'asesor_id = :a';
+            $params[':a'] = (int) $asesorId;
+        }
+        $cond[] = $tab === 'completados' ? 'seguimiento_public_id IS NOT NULL' : 'seguimiento_public_id IS NULL';
+        if ($tab !== 'completados' && $confirmacion === 'sin_confirmar') {
+            $cond[] = 'fecha_confirmacion_seguimiento IS NULL';
+        } elseif ($tab !== 'completados' && $confirmacion === 'confirmado') {
+            $cond[] = 'fecha_confirmacion_seguimiento IS NOT NULL';
+        }
+
+        $buscar = trim((string) $buscar);
+        if ($buscar !== '') {
+            $digitos = preg_replace('/\D/', '', $buscar);
+            $cond[] = '(nombre_completo LIKE :q1 OR numero_asignado LIKE :q2 OR asesor_nombre LIKE :q3 OR id = :idn)';
+            $params[':q1']  = '%' . $buscar . '%';
+            $params[':q2']  = '%' . ($digitos !== '' ? $digitos : $buscar) . '%';
+            $params[':q3']  = '%' . $buscar . '%';
+            $params[':idn'] = (int) $digitos;
+        }
+        return ['WHERE ' . implode(' AND ', $cond), $params];
+    }
+
+    public function contarSeguimiento($asesorId, $tab, $buscar = '', $confirmacion = '')
+    {
+        list($where, $params) = $this->filtroSeguimiento($asesorId, $tab, $buscar, $confirmacion);
+        $this->db->query("SELECT COUNT(*) AS total FROM solicitudes_pospago $where");
+        foreach ($params as $k => $v) { $this->db->bind($k, $v); }
+        $fila = $this->db->single();
+        return (int) ($fila['total'] ?? 0);
+    }
+
+    public function getSeguimiento($asesorId, $tab, $buscar, $limit, $offset, $confirmacion = '')
+    {
+        list($where, $params) = $this->filtroSeguimiento($asesorId, $tab, $buscar, $confirmacion);
+        $this->db->query("SELECT id, compania_original, nombre_completo, fecha_creacion, numero_asignado, plan_nombre,
+                                 asesor_nombre, fecha_confirmacion_seguimiento, seguimiento_fecha,
+                                 DATEDIFF(CURDATE(), fecha_creacion) AS dias
+                          FROM solicitudes_pospago $where
+                          ORDER BY " . ($tab === 'completados' ? 'seguimiento_fecha DESC' : 'fecha_creacion ASC, id ASC') . "
+                          LIMIT " . (int) $limit . " OFFSET " . (int) $offset);
+        foreach ($params as $k => $v) { $this->db->bind($k, $v); }
+        return $this->db->resultSet();
+    }
+
+    /**
+     * Guarda la captura de WhatsApp. Solo una vez, solo si la solicitud ya requiere
+     * seguimiento y pertenece al asesor. Si no había confirmado el aviso, lo confirma.
+     */
+    public function guardarSeguimiento($id, array $img, $asesorId)
+    {
+        $this->db->query("UPDATE solicitudes_pospago
+                          SET seguimiento_public_id = :pid, seguimiento_version = :ver,
+                              seguimiento_formato = :fmt, seguimiento_fecha = NOW(),
+                              fecha_confirmacion_seguimiento = COALESCE(fecha_confirmacion_seguimiento, NOW())
+                          WHERE id = :id AND asesor_id = :a AND seguimiento_public_id IS NULL
+                            AND " . $this->condSeguimiento());
+        $this->db->bind(':pid', $img['public_id']);
+        $this->db->bind(':ver', $img['version']);
+        $this->db->bind(':fmt', $img['formato']);
+        $this->db->bind(':id', (int) $id);
+        $this->db->bind(':a', (int) $asesorId);
+        return $this->db->execute() && $this->db->rowCount() > 0;
     }
 }

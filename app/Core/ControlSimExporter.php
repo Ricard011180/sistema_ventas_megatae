@@ -19,6 +19,8 @@ class ControlSimExporter
     const NO_APLICA = 'NO_APLICA';   // no está REALIZADA o envío desactivado
     const ERROR     = 'ERROR';
 
+    const COL_USUARIO_CAPTURA = 'usuario_captura';
+
     private $modelo;
     private $cfg;
     private $pdo;
@@ -45,8 +47,11 @@ class ControlSimExporter
         return $fila;
     }
 
-    /** @return array ['estado' => ..., 'detalle' => string] */
-    public function enviar($solicitudId)
+    /**
+     * $usuarioCaptura: nombre de quien guardó / marcó Realizada (columna usuario_captura).
+     * @return array ['estado' => ..., 'detalle' => string]
+     */
+    public function enviar($solicitudId, $usuarioCaptura = null)
     {
         if (empty($this->cfg['activo'])) {
             return ['estado' => self::NO_APLICA, 'detalle' => 'Envío a control_sim desactivado.'];
@@ -76,6 +81,10 @@ class ControlSimExporter
             $reclamado = true;
 
             $fila = $this->construirFila($s);
+            $usuarioCaptura = trim((string) $usuarioCaptura);
+            if ($usuarioCaptura !== '') {
+                $fila[self::COL_USUARIO_CAPTURA] = $usuarioCaptura;
+            }
             $this->insertar($fila);
             return ['estado' => self::ENVIADO, 'detalle' => 'Enviado a ' . $this->cfg['tabla'] . '.'];
         } catch (Throwable $e) {
@@ -156,6 +165,48 @@ class ControlSimExporter
             return ['estado' => self::ACTUALIZADO, 'detalle' => 'ICC actualizado en control_sim.'];
         } catch (Throwable $e) {
             error_log('ControlSimExporter ICC #' . $solicitudId . ': ' . $e->getMessage());
+            return ['estado' => self::ERROR, 'detalle' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Guarda en control_sim quién dio "Guardar" en el trámite (columna usuario_captura).
+     * Solo aplica si el trámite ya se envió; si no, el nombre viaja con el envío.
+     */
+    public function registrarUsuarioCaptura($solicitudId, $usuario)
+    {
+        $usuario = trim((string) $usuario);
+        if (empty($this->cfg['activo']) || $usuario === '') {
+            return ['estado' => self::NO_APLICA, 'detalle' => ''];
+        }
+        try {
+            $s = $this->modelo->getById($solicitudId);
+            if (!$s || $s['estado'] !== 'REALIZADA' || empty($s['control_sim_enviado']) || empty($s['numero_asignado'])) {
+                return ['estado' => self::NO_APLICA, 'detalle' => ''];
+            }
+
+            $cDn  = $this->colDe('numero_asignado');
+            $cOrd = array_search('numero_orden', $this->cfg['columnas'], true);
+
+            $sql = 'UPDATE ' . $this->ident($this->cfg['tabla'])
+                 . ' SET ' . $this->ident(self::COL_USUARIO_CAPTURA) . ' = :usuario'
+                 . ' WHERE ' . $this->ident($cDn) . ' = :dn';
+            $params = [':usuario' => $usuario, ':dn' => $s['numero_asignado']];
+            foreach ($this->cfg['fijos'] as $col => $val) {
+                if ($col === 'producto') {   // solo el registro de POSPAGO
+                    $sql .= ' AND ' . $this->ident($col) . ' = :prod';
+                    $params[':prod'] = $val;
+                }
+            }
+            if ($cOrd !== false && !empty($s['numero_orden'])) {
+                $sql .= ' AND ' . $this->ident($cOrd) . ' = :ord';
+                $params[':ord'] = $s['numero_orden'];
+            }
+            $st = $this->conexion()->prepare($sql);
+            $st->execute($params);
+            return ['estado' => self::ACTUALIZADO, 'detalle' => ''];
+        } catch (Throwable $e) {
+            error_log('ControlSimExporter usuario_captura #' . $solicitudId . ': ' . $e->getMessage());
             return ['estado' => self::ERROR, 'detalle' => $e->getMessage()];
         }
     }

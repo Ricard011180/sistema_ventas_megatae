@@ -15,3 +15,4 @@ uploads/*
 Thumbs.db
 .vscode/
 .idea/
+app/config_vinculacion_api.php

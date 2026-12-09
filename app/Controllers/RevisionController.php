@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../Core/CloudinaryUploader.php';
+require_once __DIR__ . '/../Core/VinculacionApi.php';
 
 class RevisionController extends Controller
 {
@@ -49,6 +50,7 @@ class RevisionController extends Controller
             'vistaActual'  => 'revision-esim',
             'tab'          => $tab,
             'tabsVisibles' => $tabsVisibles,
+            'apiVinculacion' => (new VinculacionApi())->configurada(),
             'error'        => '',
             'exito'        => '',
         ];
@@ -118,6 +120,75 @@ class RevisionController extends Controller
         $this->view('revision/esim', $data);
     }
 
+    // =========================================================
+    // Consultar vinculación (Pendientes, solo SIM MOVISTAR)
+    //   GET  revision/vinculacionPorConsultar -> JSON con los ids a consultar
+    //   POST revision/consultarVinculacion    -> consulta una SIM (id) y guarda el resultado
+    // El resultado es informativo: la venta se sigue aprobando / rechazando a mano.
+    // =========================================================
+    public function vinculacionPorConsultar()
+    {
+        $this->json(function () {
+            if (!(new VinculacionApi())->configurada()) {
+                return [422, ['ok' => false, 'error' => 'La API de vinculación no está configurada (app/config.php → VINCULACION_API).']];
+            }
+            return [200, ['ok' => true, 'ids' => $this->chipEsimModel->porConsultarVinculacion()]];
+        });
+    }
+
+    public function consultarVinculacion()
+    {
+        $this->json(function () {
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                return [405, ['ok' => false, 'error' => 'Método no permitido.']];
+            }
+            $chip = $this->chipEsimModel->elegibleVinculacion((int) ($_POST['id'] ?? 0));
+            if (!$chip) {
+                return [404, ['ok' => false, 'error' => 'La SIM no está pendiente, no es de MOVISTAR o no tiene DN.']];
+            }
+            // DN a 10 dígitos (acepta +52 / 52 al inicio)
+            $dn = preg_replace('/\D/', '', (string) $chip['dn']);
+            if (strlen($dn) === 12 && substr($dn, 0, 2) === '52') {
+                $dn = substr($dn, 2);
+            }
+            $r = (new VinculacionApi())->consultar($dn);
+            $base = ['id' => (int) $chip['id'], 'icc' => $chip['icc'], 'dn' => $chip['dn'], 'detalle' => $r['detalle']];
+            if ($r['estado'] === VinculacionApi::ERROR) {
+                return [200, $base + ['ok' => false, 'estado' => 'ERROR', 'cambio' => false]];
+            }
+            $usuario = $this->nombreUsuarioActual();
+            if (!$this->chipEsimModel->guardarVinculacion($chip['id'], $r['estado'], $usuario)) {
+                return [200, $base + ['ok' => false, 'estado' => 'ERROR', 'cambio' => false, 'detalle' => 'No se pudo guardar el resultado.']];
+            }
+            return [200, $base + [
+                'ok' => true, 'estado' => $r['estado'],
+                'cambio' => ($chip['gestion_vinculacion'] ?? null) !== $r['estado'],
+                'usuario' => $usuario, 'fecha' => (new DateTime('now', new DateTimeZone('America/Mexico_City')))->format('d/m/Y H:i'),
+            ]];
+        });
+    }
+
+    /** Respuesta JSON limpia. $fn devuelve [codigo_http, datos]. */
+    private function json(callable $fn)
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        ini_set('display_errors', '0');
+        if (!headers_sent()) {
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        try {
+            list($codigo, $datos) = $fn();
+        } catch (Throwable $e) {
+            error_log('RevisionController vinculación: ' . $e->getMessage());
+            $codigo = 500;
+            $datos = ['ok' => false, 'error' => 'Error del servidor: ' . $e->getMessage()];
+        }
+        http_response_code($codigo);
+        echo json_encode($datos, JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     // GET revision/comprobante/{id}: entrega la imagen del comprobante de pago.
     // La imagen es privada en Cloudinary: el servidor la descarga con URL
     // firmada y solo la sirve a los roles de este controlador.

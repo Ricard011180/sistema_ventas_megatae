@@ -139,6 +139,9 @@
         document.getElementById('confCancelar').focus();
     }
 
+    // Disponible para scripts de las vistas: window.pedirConfirmacion('¿Seguro?', function () { ... })
+    window.pedirConfirmacion = pedirConfirmacion;
+
     // Formularios con data-confirmar (capture: corre antes que el loader)
     document.addEventListener('submit', function (e) {
         var f = e.target;

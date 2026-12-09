@@ -1,3 +1,4 @@
+<?php require_once __DIR__ . '/_compania.php'; ?>
 <!DOCTYPE html>
 <html lang="es">
 
@@ -18,6 +19,11 @@
     href="<?= URLROOT ?>/assets/img/logo.png">
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tipografía y capa de diseño global -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="<?= URLROOT ?>/assets/css/app.css?v=<?= @filemtime(__DIR__ . '/../../../assets/css/app.css') ?>">
 </head>
 
 <body class="bg-slate-100 min-h-screen">
@@ -27,6 +33,24 @@
   $correoSesion = strtoupper(trim((string) ($_SESSION['correo'] ?? '')));
   $esUsuarioSoloReportesOfertas = ($correoSesion === 'ENCARGADO_01');
   $rolSesion = strtoupper(trim((string) ($_SESSION['rol'] ?? '')));
+
+  // Seguimiento del primer pago (solo VENDEDOR): avisos sin confirmar (modal obligatorio
+  // en el footer) y cuántos seguimientos le faltan por evidenciar (contador del menú).
+  $seguimientoAvisos = [];
+  $seguimientoPendientes = 0;
+  if ($rolSesion === 'VENDEDOR' && !empty($_SESSION['usuario_id'])) {
+      try {
+          require_once __DIR__ . '/../../Models/SolicitudPospago.php';
+          $modeloSeguimiento = new SolicitudPospago();
+          $seguimientoAvisos = $modeloSeguimiento->seguimientoPorEnterar((int) $_SESSION['usuario_id']);
+          $seguimientoPendientes = $modeloSeguimiento->contarSeguimiento((int) $_SESSION['usuario_id'], 'pendientes');
+          unset($modeloSeguimiento);
+      } catch (Throwable $e) {
+          // Si aún no se aplica la migración de la BD, el sistema sigue funcionando sin el aviso
+          $seguimientoAvisos = [];
+          $seguimientoPendientes = 0;
+      }
+  }
 ?>
   <div class="flex min-h-screen">
     <div
@@ -876,21 +900,29 @@
             if ($rolPos === 'VENDEDOR') {
                 $itemsPos[] = ['pospago-mis', 'pospago/misSolicitudes', 'Mis solicitudes'];
                 $itemsPos[] = ['pospago-exitosos', 'pospago/misExitosos', 'Mis trámites exitosos'];
+                $itemsPos[] = ['pospago-seguimiento', 'pospago/seguimiento', 'Seguimiento de pagos', $seguimientoPendientes];
             }
             if ($esUsuarioSoloReportesOfertas && $rolPos === 'ENCARGADO') {
-                // ENCARGADO_01: solo Gestión de Movistar y Gestión SNS (únicamente pendientes)
-                $itemsPos[] = ['pospago-movistar', 'pospago/movistar', 'Gestión de Movistar'];
+                // ENCARGADO_01: Estatus y Vinculación (solo pendientes), SNS (gestiona lo pendiente)
+                // y Llamadas (solo consulta y reporte de pago)
+                $itemsPos[] = ['pospago-movistar', 'pospago/movistar', 'Gestión de estatus'];
+                $itemsPos[] = ['pospago-vinculacion', 'vinculacion/index', 'Gestión de vinculación'];
                 $itemsPos[] = ['pospago-sns', 'sns/index', 'Gestión SNS'];
+                $itemsPos[] = ['pospago-llamadas', 'llamadas/index', 'Gestión de llamadas'];
             } elseif (in_array($rolPos, ['CAPTURA', 'ADMIN', 'ENCARGADO'], true)) {
                 $itemsPos[] = ['pospago-solicitudes', 'pospago/solicitudes', 'Solicitudes'];
             }
+            if ($rolPos === 'ADMIN') {
+                $itemsPos[] = ['pospago-seguimiento', 'pospago/seguimiento', 'Seguimiento de pagos'];
+            }
             if (!$esUsuarioSoloReportesOfertas && in_array($rolPos, ['CAPTURA', 'ADMIN', 'ENCARGADO'], true)) {
                 if (in_array($rolPos, ['CAPTURA', 'ADMIN'], true) || strcasecmp((string) ($_SESSION['correo'] ?? ''), 'ENCARGADO_01') === 0) {
-                    $itemsPos[] = ['pospago-movistar', 'pospago/movistar', 'Gestión de Movistar'];
+                    $itemsPos[] = ['pospago-movistar', 'pospago/movistar', 'Gestión de estatus'];
                 }
+                // Orden de los filtros de validación de pago: Estatus -> Vinculación -> SNS -> Llamadas
+                $itemsPos[] = ['pospago-vinculacion', 'vinculacion/index', 'Gestión de vinculación'];
                 $itemsPos[] = ['pospago-sns', 'sns/index', 'Gestión SNS'];
                 $itemsPos[] = ['pospago-llamadas', 'llamadas/index', 'Gestión de llamadas'];
-                $itemsPos[] = ['pospago-vinculacion', 'vinculacion/index', 'Gestión de vinculación'];
                 $itemsPos[] = ['pospago-carga', 'carga/index', 'Carga de archivo'];
             }
         ?>
@@ -916,14 +948,61 @@
               </svg>
             </button>
 
-            <div id="submenuPospago" class="pl-8 mt-1 space-y-1 <?= $posAbierto ? 'block' : 'hidden' ?>">
-              <?php foreach ($itemsPos as $it): ?>
+            <?php
+              // Las opciones "Gestión ..." se agrupan en un submenú propio ("Gestión"),
+              // que se coloca donde estaba la primera de ellas.
+              $gestionPos = [];
+              $menuPos = [];
+              foreach ($itemsPos as $it) {
+                  if (stripos($it[2], 'Gestión') === 0) {
+                      if (!$gestionPos) {
+                          $menuPos[] = '__gestion';
+                      }
+                      $gestionPos[] = $it;
+                  } else {
+                      $menuPos[] = $it;
+                  }
+              }
+              $gestionAbierto = in_array($vaPos, array_column($gestionPos, 0), true);
+              $pintarItemPos = function ($it) use ($vaPos) { ?>
                 <a href="<?= url($it[1]) ?>"
                    onclick="closeSidebarMobile()"
                    class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition hover:bg-slate-700
                           <?= $vaPos === $it[0] ? 'bg-slate-700 font-medium text-white' : 'text-slate-300' ?>">
                   <span><?= htmlspecialchars($it[2]) ?></span>
+                  <?php if (!empty($it[3])): ?>
+                    <span class="ml-auto min-w-[1.25rem] rounded-full bg-amber-500 px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none text-white"
+                          title="Seguimientos pendientes"><?= (int) $it[3] ?></span>
+                  <?php endif; ?>
                 </a>
+            <?php }; ?>
+            <div id="submenuPospago" class="pl-8 mt-1 space-y-1 <?= $posAbierto ? 'block' : 'hidden' ?>">
+              <?php foreach ($menuPos as $it): ?>
+                <?php if ($it === '__gestion'): ?>
+                  <div>
+                    <button type="button"
+                            onclick="document.getElementById('submenuGestionPos').classList.toggle('hidden'); document.getElementById('iconoChevronGestionPos').classList.toggle('rotate-90');"
+                            aria-expanded="<?= $gestionAbierto ? 'true' : 'false' ?>" aria-controls="submenuGestionPos"
+                            class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition hover:bg-slate-700
+                                   <?= $gestionAbierto ? 'text-white font-medium' : 'text-slate-300' ?>">
+                      <span>Gestión</span>
+                      <svg id="iconoChevronGestionPos" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                           stroke="currentColor" stroke-width="2"
+                           class="h-3.5 w-3.5 transition-transform <?= $gestionAbierto ? 'rotate-90' : '' ?>">
+                        <path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                    <div id="submenuGestionPos" class="pl-8 mt-1 space-y-1 <?= $gestionAbierto ? 'block' : 'hidden' ?>">
+                      <?php foreach ($gestionPos as $g): ?>
+                        <?php $g[2] = trim(preg_replace('/^Gestión( de)?\s*/u', '', $g[2])); // "Gestión de llamadas" → "llamadas" ?>
+                        <?php $g[2] = mb_strtoupper(mb_substr($g[2], 0, 1)) . mb_substr($g[2], 1); ?>
+                        <?php $pintarItemPos($g); ?>
+                      <?php endforeach; ?>
+                    </div>
+                  </div>
+                <?php else: ?>
+                  <?php $pintarItemPos($it); ?>
+                <?php endif; ?>
               <?php endforeach; ?>
             </div>
           </div>
